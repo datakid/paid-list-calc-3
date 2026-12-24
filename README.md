@@ -1,4 +1,4 @@
-# LX Search 4.1
+# LX Calc Legacy
 
 Medicine search with a calculator that totals an order in EGP. It imports `.json` files and keeps its settings in `localStorage`.
 
