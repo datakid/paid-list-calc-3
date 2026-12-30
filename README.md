@@ -1,89 +1,56 @@
-# LX Search 5.5
+# LX Search 6
 
-A fast medicine search combined with a calculator that supports several pricing models. You search on the left and build calculations on the right (on phones the calculation opens as a bottom sheet). Version 5.5 changes how you handle **many calculations at once**, and adds **rounding rules** you can set yourself.
+A medicine search and pricing calculator built for handling many calculations at once. Static site, no build step, no CDN calls. It also opens straight from disk.
 
-## What's new in 5.5
+## What's new in 6
 
-### Multiple calculations
-v5 had "saved orders", with separate save, load and "unfinished" autosave steps. v5.5 drops that model. Every calculation is now a live workspace that saves itself automatically. There is no Save button and nothing to lose.
+### Layout
+- **Three panes**: calculations on the left, medicines in the middle, the open calculation on the right. On narrower screens the left pane becomes a number strip; on phones the calculation is a bottom sheet with its own switcher.
+- The full medicine list is always visible, with recent items above it.
+- Sort, unit, source and tier are in one **Filter** menu that stays open while you combine options.
+- Adding to the open calculation highlights the line instead of showing a toast. Toasts appear when an item lands elsewhere, or on phones.
 
-- **Calculation rail**: a row of numbered, color-coded tabs under the tray header. Click a tab to switch. Double-click a tab to rename it. When there are more than 3 calculations, the inactive tabs shrink to just their number badge, so 9 or more still fit. The **+** button adds a calculation and the board button opens the overview.
-- **Target chip in the search bar**: shows the calculation that new items will go into (number, color and name). Click it to pick another. Typing `#2` anywhere in a command (for example `concor 5 x30 #2`) sends that item to calc 2 **without switching** away from the one you're on. The chip changes live to show the override, and an unknown `#9` is flagged before you commit.
-- **Which calc holds an item**: each search result shows a badge for the current calc (for example `2 · 1 pack`) plus small colored number badges for every *other* calc that contains it. Click a badge to jump to that calc. With 5 or more, the extra calcs collapse into a `+n` badge that opens the overview filtered to that medicine.
-- **All calculations board** (`Alt B`): every calculation side by side as columns, with totals and a grand total.
-  - Drag a medicine to another column to move it. Hold `Alt`, `Ctrl` or `⌘` while dropping to copy it instead.
-  - Drag a column header to change the order.
-  - Rename a calculation inline.
-  - Use the `⋯` menu on a column to duplicate it, merge it into another, export it, clear it or delete it.
-  - Filter to "which calcs contain Toujeo?".
-  - Copy all, or export all as JSON or CSV.
-  - On touch devices, tap a medicine to move or copy it (no dragging needed).
-- **Moving a line from the tray**: the move icon on each line opens *Move to…* (or copy with the side icon), including *New calculation*. You can also drag a line's icon onto a tab in the rail. When the same medicine already exists in the target, the two are combined.
-- **Calculation menu** (`⋯` in the tray header): rename, pick a color (10 hues), duplicate, merge into another calc, copy, JSON, CSV, clear, delete. Every destructive action has an Undo toast.
-- **Grand total row** in the tray footer whenever there is more than one calc.
-- **Detail sheet**: target pills let you add straight into any calc.
-- **Command palette**: lists your calculations, and for a medicine it offers "Add to 3 · Ward 3" for the other calcs.
-- **Keyboard**: `Alt 1–9` switch calc · `Alt [` / `Alt ]` previous / next · `Alt N` new · `Alt B` board.
-- Limit: 30 calculations (was 10 orders).
+### Managing
+- **Paste a list** (`Alt L`, or paste several lines into search). Reads `concor 5 x30`, `Amaryl 2, 60`, `30 tab lasix 40`, two columns from a sheet, or a copied summary. Each line can be corrected or skipped before adding. Uncertain matches are flagged. The whole batch is one undo step.
+- **Select several lines**: click a line's icon (`Shift` click for a range), then move, copy or remove them together. Dragging one selected line moves them all.
+- **Redo** (`Ctrl/⌘ Shift Z`) alongside undo.
+- **By medicine** view in All calculations: packs per calculation, with total need, packs and cost.
+- **Print** a clean slip for one or all calculations (`Ctrl/⌘ P` also works).
+- **Quick pack amounts** in the medicine details, and a **shortcuts** sheet (`?`).
 
-### Rounding rules (Settings → Rounding rules)
-- Set for each calculation type (Pack price, Insulin, Supply share): **Nearest** (the default), **Up**, or **Down**.
-  - Example: 1020 IU with 300 IU pens = 3.4 pens → Nearest gives 3, Up gives 4, Down gives 3.
-- Each rule shows live example chips calculated from real catalog pack sizes.
-- **Never less than 1 pack** (on by default): a need above 0 never rounds to 0 packs.
-- Changing a rule updates every calculation right away. Lines where you typed the pack count by hand keep it. These lines are marked **AUTO**; click that to go back to automatic.
-- Lines show the exact fraction next to the pack count (for example `≈ 3.4`), and **short** units in red when rounding down leaves you under the need.
-- An engine in `drugs.json` can set its own default, for example `"rounding": "ceil"`.
+### Look
+- Every neutral is mixed from the open calculation's hue at very low chroma, so switching calculation gently re-tints the workspace. Light and dark.
+- One self-hosted typeface, Atkinson Hyperlegible Next (33 KB, SIL Open Font License), chosen because it keeps similar characters such as 0/O and 1/l distinct. Arabic text uses the system font.
 
-### Catalog: built in, refreshable (Settings → Medicine catalog)
-- The medicine list is built into `js/data.js`, so `index.html` opens straight from disk (file://) with no server and no fetch.
-- `data/drugs.json` is still the **single source of truth**. After you edit it, go to **Settings → Refresh from drugs.json**:
-  - Over http it re-reads `data/drugs.json`. When opened from disk, or if that read fails, it opens a file picker so you can choose `drugs.json`.
-  - The file is checked first. An invalid file is rejected and the current list stays in use.
-  - The loaded list is saved (`localStorage.lx_catalog`) and used on every later start.
-  - A toast reports what changed: new items, price changes, removed items.
-  - Your calculations are kept, and their prices update to the new list.
-- **Use built-in list** clears the saved list and goes back to `js/data.js`.
-- To update the built-in list permanently, paste the contents of drugs.json into `js/data.js` after `window.LX_DATA = `.
+## Carried over from 5.5
+Command syntax (`x30`, `x2p`, `@450`, `#2`), rounding rules, board drag and drop, merge, duplicate, import, JSON and CSV export, catalog refresh, command palette. Saved calculations and settings load unchanged when v6 is served from the same address as v5.5.
 
-### UI polish
-- Calculation tabs: the number badge now sits beside the name and total, and all text stays inside the tab. This fixes a class clash (`.empty`) that stacked the tab contents vertically.
-- Evenly spaced rail with a divider before the + and board buttons. The tray header, footer, action buttons and grand-total row have more room.
-
-## Architecture
+## Files
 ```
-index.html          markup + inline SVG icon sprite
-css/app.css         design tokens, 10-hue calc palette, dark/light, responsive + print
-data/drugs.json     single source of truth (items, sources, tiers, engines, aliases, examples)
-js/data.js          built-in copy of drugs.json (window.LX_DATA) so file:// works
+index.html          markup and inline SVG icons
+css/app.css         all styles, including phone and print
+fonts/              self-hosted font
+data/drugs.json     source of truth for the medicine list
+js/data.js          built-in copy of drugs.json
 js/theme-boot.js    sets the theme before first paint
-js/engine.js        pure logic: parser (#n targeting), ROUND_MODES + packInfo, catalog, ranking, facets, cost
-js/store.js         workspace of calculations, rounding prefs, transfer/merge/reorder, undo, persistence, migration
-js/ui.js            helpers: icons, toasts (undo variants), clipboard, focus trap, popover (swap)
-js/palette.js       ⌘K palette (medicines, commands, calculations)
-js/app.js           rendering (finder, tray + rail, board, settings, detail), events, drag & drop, keyboard, boot
-js/selftest.js      131 tests; open index.html?selftest=1 and read the console
+js/engine.js        parsing, search, rounding, cost (unchanged from 5.5)
+js/store.js         calculations, undo/redo, batch operations, saving, migration
+js/ui.js            icons, toasts, clipboard, popover, focus trap
+js/palette.js       command palette
+js/app.js           rendering, events, keyboard
+js/manage.js        multi-select, paste a list, totals by medicine, print, shortcuts
+js/selftest.js      151 tests
 ```
-
-## Data model
-- Workspace (`localStorage.lx_workspace`): `{ v: 4, active, seq, calcs: [{ id, name, hue, created, updated, items: [[itemId, { req, packs, supplyPrice, manual, item }]] }] }`
-- Refreshed catalog: `lx_catalog` (`{ from, at, data }`), used before the built-in list
-- Preferences: `lx_rounding` (`{ engineId: 'round'|'ceil'|'floor' }`), `lx_min_one`, `lx_add_mode`, `lx_default_qty`, `lx_engine`, `lx_theme_mode`, `lx_recent`.
-- **Migration** from v5 / v4.5 runs automatically on first load:
-  - each saved order becomes a calculation;
-  - the order that was active keeps your latest edits;
-  - unsaved work becomes its own calculation;
-  - pack counts that matched the old always-round-up result become automatic;
-  - pack counts you had edited by hand stay manual.
-- **Import**: accepts v4.5 and v5 single-order files, and v5.5 multi-calculation files (`{ calcs: [...] }`).
-- **Export**: one calc, or all calcs, as JSON or CSV. The CSV has a Rounding column and subtotals.
 
 ## Entry points
 - `index.html`: the app
-- `index.html?selftest=1`: runs the test suite
+- `index.html?selftest=1`: runs the tests, results in the console
 
-## Not yet done / next steps
-- Drag and drop on touch devices (tap menus are used instead for now)
+## Storage
+Browser `localStorage`, same keys and schema version (4) as 5.5: `lx_workspace`, `lx_catalog`, `lx_rounding`, `lx_min_one`, `lx_add_mode`, `lx_default_qty`, `lx_engine`, `lx_theme_mode`, `lx_recent`. Data belongs to one browser and one address. To move it, use Settings → Back up all calculations, then Import a file.
+
+## Not done yet
+- Drag and drop on touch (tap menus and multi-select are used instead)
 - Offline support with a service worker
-- Per-medicine rounding overrides (the model is per engine today)
-- Printing several calculations at once from the board
+- Rounding overrides per medicine
+- Not published yet; no public URL

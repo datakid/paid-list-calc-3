@@ -21,7 +21,7 @@ const webLinks = (item) => {
     { icon: e.icon, label: e.label, href: e.web(q) },
     { icon: 'image', label: 'Images', href: e.img(q) },
     { icon: 'cross', label: 'Drugs.com', href: `https://www.drugs.com/search.php?searchterm=${q}` },
-    { icon: 'sparkle', label: 'Perplexity', href: `https://www.perplexity.ai/search?q=${q}` }
+    { icon: 'search', label: 'Perplexity', href: `https://www.perplexity.ai/search?q=${q}` }
   ];
 };
 
@@ -57,13 +57,13 @@ const Toast = (() => {
     setTimeout(() => dismiss(t), 2800);
     return t;
   };
-  const undo = (msg, ic = 'trash', kind = 'del', ms = 30000) => {
+  const undo = (msg, ic = 'trash', kind = 'del', ms = 9000) => {
     const h = host();
     h.querySelectorAll('.toast.has-undo').forEach(x => x.remove());
     trim();
     const t = document.createElement('div');
     t.className = `toast ${kind} has-undo`;
-    t.innerHTML = `${icon(ic)}<span class="msg">${esc(msg)}</span><button class="undo" data-action="undo">${icon('undo', 'sm')}UNDO</button><span class="bar" style="animation-duration:${ms}ms"></span>`;
+    t.innerHTML = `${icon(ic)}<span class="msg">${esc(msg)}</span><button class="undo" data-action="undo">Undo</button>`;
     h.appendChild(t);
     setTimeout(() => dismiss(t), ms);
     return t;
@@ -97,7 +97,7 @@ const download = (blob, name) => {
 
 const FocusTrap = (() => {
   let box = null, handler = null;
-  const focusables = (c) => Array.from(c.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length);
+  const focusables = (c) => Array.from(c.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])')).filter(el => el.getClientRects().length);
   const set = (c) => {
     release();
     box = c;

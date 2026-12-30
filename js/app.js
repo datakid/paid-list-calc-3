@@ -16,13 +16,13 @@ const els = {};
 const rowCache = new Map();
 const coarse = () => window.matchMedia('(hover: none), (pointer: coarse)').matches;
 const narrow = () => window.matchMedia('(max-width: 880px)').matches;
-const VERSION = '5.5';
+const VERSION = '6';
 
 const SORTS = {
-  relevance: { label: 'Relevance', icon: 'sparkle' },
-  name: { label: 'Name A–Z', icon: 'list' },
-  'price-asc': { label: 'Price: low to high', icon: 'sort' },
-  'price-desc': { label: 'Price: high to low', icon: 'sort' }
+  relevance: { label: 'Best match' },
+  name: { label: 'Name A–Z' },
+  'price-asc': { label: 'Cheapest first' },
+  'price-desc': { label: 'Priciest first' }
 };
 const THEME = { system: { icon: 'auto', label: 'System' }, light: { icon: 'sun', label: 'Light' }, dark: { icon: 'moon', label: 'Dark' } };
 const themeQuery = window.matchMedia('(prefers-color-scheme: light)');
@@ -126,7 +126,7 @@ const updateHint = () => {
   const st = App.omniState;
   renderTarget(intent);
   els.hint.className = `hint${pv.ok ? ' ok' : ''}${!pv.ok && st !== 'IDLE' ? ' err' : ''}`;
-  if (pv.idle) els.hint.innerHTML = `<kbd>/</kbd> focus · <kbd>${esc(MOD)} K</kbd> commands · <b class="hint-cmd">concor 5 x30</b> adds 30 tablets${multi() ? ' · <b class="hint-cmd">#2</b> sends to calc 2' : ''}`;
+  if (pv.idle) els.hint.innerHTML = `<span><b class="hint-cmd">concor 5 x30</b> adds 30 tablets${multi() ? ', <b class="hint-cmd">#2</b> at the end sends it to calc 2' : ', <b class="hint-cmd">x2p</b> adds 2 packs'}</span>`;
   else if (pv.add) els.hint.innerHTML = `<kbd>⏎</kbd> <b>${esc(pv.text)}</b>`;
   else if (pv.key) els.hint.innerHTML = `<kbd>${pv.key}</kbd> ${esc(pv.text)} <span class="hint-tail">${esc(pv.tail || '')}</span>`;
   else els.hint.textContent = pv.text;
@@ -148,18 +148,15 @@ const renderTypeSeg = (query) => {
 
 const renderChips = () => {
   const f = App.view.facets;
-  const chip = (key) => {
-    const def = FACETS.find(x => x.key === key);
-    const on = f[key] !== 'all';
-    let label = def.any;
-    if (on) { const it = App.db.find(i => def.get(i) === f[key]); label = it ? def.name(it) : f[key]; }
-    return `<span class="chip-wrap"><button class="chip${on ? ' on' : ''}" data-action="facet-menu" data-id="${key}" aria-haspopup="true" aria-expanded="false"><span dir="auto">${esc(label)}</span>${on ? '' : icon('chev-down')}</button>${on ? `<button class="chip-x" data-action="clear-facet" data-id="${key}" aria-label="Clear ${esc(def.title)} filter">${icon('x')}</button>` : ''}</span>`;
-  };
-  const sortOn = App.view.sort !== 'relevance';
-  const anyOn = FACETS.some(x => f[x.key] !== 'all') || sortOn;
-  els.chips.innerHTML = ['unit', 'source', 'tier'].map(chip).join('') +
-    `<button class="chip${sortOn ? ' on' : ''}" data-action="sort-menu" aria-haspopup="true" aria-expanded="false">${icon('sort')}<span>${esc(SORTS[App.view.sort].label)}</span></button>` +
-    (anyOn ? `<button class="chip clear-all" data-action="clear-facets">${icon('x')}<span>Reset</span></button>` : '');
+  const chip = (action, id, title, label) => `<button class="chip" data-action="${action}" data-id="${id}" aria-label="Remove ${esc(title)}: ${esc(label)}"><span dir="auto">${esc(label)}</span>${icon('x', 'xs')}</button>`;
+  const active = FACETS.filter(d => d.key !== 'type' && f[d.key] !== 'all').map(d => {
+    const it = App.db.find(i => d.get(i) === f[d.key]);
+    return chip('clear-facet', d.key, d.title, it ? d.name(it) : f[d.key]);
+  });
+  if (App.view.sort !== 'relevance') active.push(chip('clear-sort', 'sort', 'Sort', SORTS[App.view.sort].label));
+  els.chips.innerHTML = active.join('') + (active.length > 1 ? '<button class="link" data-action="clear-facets">Clear all</button>' : '');
+  els.chips.hidden = !active.length;
+  $('filterBtn').classList.toggle('on', active.length > 0);
 };
 
 const renderModeSeg = () => {
@@ -186,18 +183,15 @@ const rowSig = (item) => `${App.tokens.join(' ')}|${addMode()}|${quickQty()}|${S
 const rowHTML = (item) => {
   const pm = addMode() === 'pack';
   const id = esc(item.id);
-  const sub = item.isDynamic ? esc(item.s) : esc(unitPriceLabel(item));
+  const each = item.isDynamic || item.bQty === 1 ? '' : ` at ${esc(unitPriceLabel(item))}`;
   return `${itemIcon(item)}
 <div class="row-main">
-<div class="row-title"><span class="nm" dir="auto">${highlight(item.n, App.tokens)}</span>${tierTag(item)}${memberHTML(item)}</div>
-<div class="row-sub" dir="auto"><span>${highlight(item.u, App.tokens)}</span><span class="dot"></span><span class="price ${esc(item.engineId)}">${esc(priceLabel(item))}</span><span class="dot"></span><span>${sub}</span></div>
+<div class="row-title"><span class="nm" dir="auto">${highlight(item.n, App.tokens)}</span>${tierTag(item)}</div>
+<div class="row-sub"><span class="row-unit">${highlight(item.u, App.tokens)}${each}</span>${memberHTML(item)}</div>
 </div>
+<div class="price">${item.isDynamic ? `<small>${Math.round(item.ratio * 100)}% of supply</small>` : item.p.toFixed(2)}</div>
 <div class="row-side" data-action="noop">
-<div class="row-tools">
-<button class="icon-btn" data-action="web-menu" data-id="${id}" title="Search the web" aria-label="Search the web for ${esc(item.n)}" aria-haspopup="true" aria-expanded="false">${icon('globe')}</button>
-<button class="icon-btn" data-action="copy-item" data-id="${id}" title="Copy info" aria-label="Copy info for ${esc(item.n)}">${icon('copy')}</button>
-<button class="icon-btn" data-action="details" data-id="${id}" title="Details" aria-label="Details for ${esc(item.n)}">${icon('info')}</button>
-</div>
+<button class="icon-btn sm row-info" data-action="details" data-id="${id}" title="Details, web lookup and copy" aria-label="Details for ${esc(item.n)}">${icon('info')}</button>
 <div class="quick">
 ${item.isDynamic ? `<input type="number" inputmode="decimal" class="quick-in sp" id="qsp-${id}" data-id="${id}" data-field="sp" placeholder="Price" min="0" aria-label="Supply price for ${esc(item.n)}"><span class="sep"></span>` : ''}
 <input type="number" inputmode="decimal" class="quick-in" id="qin-${id}" data-id="${id}" data-field="qty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity for ${esc(item.n)}">
@@ -237,48 +231,38 @@ const paintRow = (el, item) => {
 
 const idleHTML = () => {
   const recent = Store.state.recent.map(id => Store.get(id)).filter(Boolean).slice(0, 6);
-  const counts = facetCounts(App.db, '', App.view.facets, 'type');
-  const desc = { pack: 'Priced per package. Needs are converted to whole packs.', insulin: 'Dose in IU. Converted to pens and cartridges.', supply: 'Cost is a share of the supply price you enter.' };
-  const rnd = (id) => { const m = Store.state.prefs.rounding[id] || DEFAULT_ROUND; return `<span class="n">${ROUND_MODES[m].glyph} ${esc(ROUND_MODES[m].verb)}</span>`; };
-  return `<div class="idle" data-idle>
-${recent.length ? `<section class="idle-sec"><div class="idle-label">${icon('clock')}Recent<button class="link" data-action="clear-recent">Clear</button></div><div class="pills">${recent.map(i => `<button class="pill" data-action="arm" data-id="${esc(i.id)}">${icon(KIND_ICON[i.kind] || 'box')}<span dir="auto">${esc(i.n)}</span>${tierTag(i)}</button>`).join('')}</div></section>` : ''}
-<section class="idle-sec"><div class="idle-label">${icon('bolt')}Try a command</div><div class="pills">${(App.data.examples || []).map(x => `<button class="pill" data-action="try" data-value="${esc(x)}"><code>${esc(x)}</code></button>`).join('')}${multi() ? `<button class="pill" data-action="try" data-value="concor 5 x30 #2"><code>concor 5 x30 #2</code></button>` : ''}</div></section>
-<section class="idle-sec"><div class="idle-label">${icon('calc')}Browse by calculation type<button class="link" data-action="open-settings">Rounding rules</button></div><div class="engine-grid">${Object.entries(App.data.engines).map(([id, e]) => `<button class="engine-card" data-action="set-facet" data-facet="type" data-value="${esc(id)}"><span class="row-icon" data-engine="${esc(id)}">${icon(ENGINE_ICON[id] || 'box')}</span><b>${esc(e.label)}</b><span>${esc(desc[id] || '')}</span><span class="n">${(counts.get(id) || { count: 0 }).count} items</span>${rnd(id)}</button>`).join('')}</div></section>
-<section class="idle-sec"><div class="idle-label">${icon('command')}Keyboard</div><div class="keys"><span><kbd class="kbd">↑</kbd><kbd class="kbd">↓</kbd> move</span><span><kbd class="kbd">Tab</kbd> complete</span><span><kbd class="kbd">⏎</kbd> add</span><span><kbd class="kbd">⇧⏎</kbd> add &amp; repeat</span><span><kbd class="kbd">${esc(MOD)}Z</kbd> undo</span><span><kbd class="kbd">Alt N</kbd> new calc</span><span><kbd class="kbd">Alt 1–9</kbd> switch calc</span><span><kbd class="kbd">Alt B</kbd> all calcs</span></div></section>
-</div>`;
+  if (recent.length) return `<div class="idle" data-idle><span class="idle-label">Recent</span>${recent.map(i => `<button class="pill" data-action="arm" data-id="${esc(i.id)}"><span dir="auto">${esc(i.n)}</span>${tierTag(i)}</button>`).join('')}<button class="link" data-action="clear-recent">Clear</button></div>`;
+  return `<div class="idle" data-idle><span class="idle-label">Try</span>${(App.data.examples || []).map(x => `<button class="pill" data-action="try" data-value="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
 };
 const emptyHTML = (query) => {
   const sug = query ? suggestFor(App.db, query) : null;
-  return `<div class="empty" data-empty><span class="empty-art">${icon('search')}</span><h3>${query ? `No matches for “${esc(query)}”` : 'Nothing matches these filters'}</h3><p>${sug ? `Did you mean <button class="suggest" data-action="try" data-value="${esc(sug)}">${esc(sug)}</button>?` : query ? 'Try a brand, a generic name like <b>bisoprolol</b>, or fewer words.' : 'Loosen a filter to see more items.'}</p>${FACETS.some(x => App.view.facets[x.key] !== 'all') ? `<button class="chip" data-action="clear-facets">${icon('x')}<span>Reset filters</span></button>` : ''}</div>`;
+  return `<div class="empty" data-empty><h3>${query ? `No matches for “${esc(query)}”` : 'Nothing matches these filters'}</h3><p>${sug ? `Did you mean <button class="suggest" data-action="try" data-value="${esc(sug)}">${esc(sug)}</button>?` : query ? 'Try a brand, a generic name like <b>bisoprolol</b>, or fewer words.' : 'Loosen a filter to see more items.'}</p>${FACETS.some(x => App.view.facets[x.key] !== 'all') ? `<button class="chip" data-action="clear-facets">${icon('x')}<span>Reset filters</span></button>` : ''}</div>`;
 };
 
 const paintResults = (query, isIdle) => {
   const list = els.res;
-  if (isIdle) { rowCache.clear(); list.innerHTML = idleHTML(); return; }
   if (!App.results.length) { rowCache.clear(); list.innerHTML = emptyHTML(query); return; }
   list.querySelectorAll('[data-idle],[data-empty]').forEach(n => n.remove());
   const keep = new Set(App.results.map(i => i.id));
   rowCache.forEach((el, id) => { if (!keep.has(id)) { el.remove(); rowCache.delete(id); } });
   let ref = list.firstElementChild;
-  App.results.forEach((item, idx) => {
+  App.results.forEach((item) => {
     let el = rowCache.get(item.id);
     if (!el) {
       el = buildRow(item);
       rowCache.set(item.id, el);
-      el.classList.add('enter');
-      el.style.animationDelay = `${Math.min(idx, 16) * 12}ms`;
-      el.addEventListener('animationend', () => { el.classList.remove('enter'); el.style.animationDelay = ''; }, { once: true });
     }
     paintRow(el, item);
     if (el === ref) ref = ref.nextElementSibling;
     else list.insertBefore(el, ref);
   });
+  if (isIdle) list.insertAdjacentHTML('afterbegin', idleHTML());
 };
 
 const updateMeta = (query, isIdle) => {
-  if (isIdle) { els.meta.innerHTML = `<span>${App.db.length} medicines</span><span>Updated catalog · v${esc(App.data.version)}</span>`; return; }
+  if (isIdle) { els.meta.innerHTML = `<span>${App.db.length} medicines</span><span>EGP per pack</span>`; return; }
   const n = App.results.length;
-  els.meta.innerHTML = `<span>${plural(n, 'result')}${App.view.sort !== 'relevance' ? ` · ${esc(SORTS[App.view.sort].label)}` : ''}</span>${n && !coarse() ? '<span>↑↓ to move · ⏎ to pick</span>' : ''}`;
+  els.meta.innerHTML = `<span>${plural(n, 'result')}</span>${n ? '<span>EGP per pack</span>' : ''}`;
 };
 
 const search = () => {
@@ -288,7 +272,9 @@ const search = () => {
   const f = App.view.facets;
   const isIdle = !query && FACETS.every(x => f[x.key] === 'all');
   App.tokens = queryTokens(query);
-  App.results = isIdle ? [] : sortResults(query ? searchCatalog(App.db, query, f) : searchCatalog(App.db, '', f).sort(naturalCmp));
+  if (query !== App.lastQuery) els.res.scrollTop = 0;
+  App.lastQuery = query;
+  App.results = sortResults(query ? searchCatalog(App.db, query, f) : searchCatalog(App.db, '', f).sort(naturalCmp));
   els.clear.hidden = !els.in.value;
   renderTypeSeg(query);
   renderChips();
@@ -304,10 +290,11 @@ const search = () => {
 
 const refreshRows = () => {
   if (!App.results.length) {
-    if (els.res.querySelector('[data-idle]')) els.res.innerHTML = idleHTML();
     updateHint();
     return;
   }
+  const head = els.res.querySelector('[data-idle]');
+  if (head) head.outerHTML = idleHTML();
   App.results.forEach(item => { const el = rowCache.get(item.id); if (el) paintRow(el, item); });
   applySelection(false);
 };
@@ -356,7 +343,12 @@ const pulse = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.
 const addFeedback = (r, item, opts = {}) => {
   const extra = r.spare > 0 ? ` · ${fmtNum(r.spare)} ${item.bType} spare` : r.short > 0 ? ` · ${fmtNum(r.short)} ${item.bType} short` : '';
   const dest = multi() ? ` → ${r.calc.name}` : '';
-  Toast.show(`Added ${packWord(item, r.packs)} of ${item.n}${extra}${dest}`, 'ok', 'check');
+  const msg = `Added ${packWord(item, r.packs)} of ${item.n}${extra}${dest}`;
+  // The line lights up in view on desktop, so a toast is only needed when it landed somewhere else.
+  if (narrow() || r.calc.id !== Store.state.active) Toast.show(msg, 'ok', 'check');
+  else $('announce').textContent = msg;
+  App.turns = (App.turns || 0) + 1;
+  $('brandMark').style.transform = `rotate(${App.turns * 45}deg)`;
   requestAnimationFrame(() => {
     if (r.calc.id === Store.state.active) {
       const line = $(`line-${item.id}`);
@@ -414,8 +406,9 @@ const quickAdd = (id, btn) => {
   const b = btn || document.querySelector(`#row-${CSS.escape(id)} .add-btn`);
   if (b) { b.classList.add('done'); b.innerHTML = icon('check'); setTimeout(() => { if (b.isConnected) { b.classList.remove('done'); b.innerHTML = icon('plus'); } }, 800); }
   const nq = $(`qin-${id}`), ns = $(`qsp-${id}`);
-  if (nq) { nq.value = ''; nq.blur(); }
+  if (nq) nq.value = '';
   if (ns) ns.value = '';
+  if (!coarse()) { els.in.focus({ preventScroll: true }); els.in.select(); }
   addFeedback(r, item);
 };
 
@@ -426,24 +419,24 @@ const copyItem = (id) => {
   copyText(text).then(ok => Toast.show(ok ? `Copied ${item.n}` : 'Copy failed — select text manually', ok ? 'ok' : 'warn', ok ? 'copy' : 'warning'));
 };
 
-const webMenu = (id, anchor) => {
-  const item = Store.get(id);
-  if (!item) return;
-  Popover.open(`web:${id}`, anchor, `<div class="menu-label">Search for ${esc(item.n)}</div>` + webLinks(item).map(l => `<a class="menu-item" href="${esc(l.href)}" target="_blank" rel="noopener noreferrer" data-action="close-pop">${icon(l.icon)}<span class="grow">${esc(l.label)}</span>${icon('external', 'sm')}</a>`).join(''));
+const filterHTML = () => {
+  const query = parseCommand(els.in.value).query;
+  const opt = (on, attrs, label, count, key) => `<button class="opt${on ? ' on' : ''}${count === 0 ? ' dim' : ''}" ${attrs} data-fkey="${esc(key)}" role="menuitemradio" aria-checked="${on}"><span dir="auto">${esc(label)}</span>${count == null ? '' : `<span class="cnt">${count}</span>`}</button>`;
+  const sections = FACETS.filter(d => d.key !== 'type').map(d => {
+    const counts = facetCounts(App.db, query, App.view.facets, d.key);
+    const cur = App.view.facets[d.key];
+    const all = Array.from(new Map(App.db.map(i => [d.get(i), d.name(i)])).entries()).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
+    return `<div class="menu-label">${esc(d.title)}</div><div class="opts">${all.map(([v, name]) => opt(cur === v, `data-action="pick-facet" data-facet="${d.key}" data-value="${esc(v)}"`, name, (counts.get(v) || { count: 0 }).count, `${d.key}:${v}`)).join('')}</div>`;
+  });
+  return `<div class="menu-label">Sort</div><div class="opts">${Object.entries(SORTS).map(([k, s]) => opt(App.view.sort === k, `data-action="pick-sort" data-value="${k}"`, s.label, null, `sort:${k}`)).join('')}</div>${sections.join('')}`;
 };
-
-const facetMenu = (key, anchor) => {
-  const def = FACETS.find(x => x.key === key);
-  const counts = facetCounts(App.db, parseCommand(els.in.value).query, App.view.facets, key);
-  const cur = App.view.facets[key];
-  const all = Array.from(new Map(App.db.map(i => [def.get(i), def.name(i)])).entries()).sort((a, b) => a[1].localeCompare(b[1], undefined, { numeric: true }));
-  const total = Array.from(counts.values()).reduce((a, b) => a + b.count, 0);
-  const html = `<div class="menu-label">${esc(def.title)}</div><button class="menu-item${cur === 'all' ? ' on' : ''}" data-action="pick-facet" data-facet="${key}" data-value="all" role="menuitemradio" aria-checked="${cur === 'all'}"><span class="grow">${esc(def.any)}</span><span class="cnt">${total}</span></button>` +
-    all.map(([v, name]) => { const c = (counts.get(v) || { count: 0 }).count; return `<button class="menu-item${cur === v ? ' on' : ''}${c ? '' : ' dim'}" data-action="pick-facet" data-facet="${key}" data-value="${esc(v)}" role="menuitemradio" aria-checked="${cur === v}"><span class="grow" dir="auto">${esc(name)}</span><span class="cnt">${c}</span></button>`; }).join('');
-  Popover.open(`facet:${key}`, anchor, html);
-};
-const sortMenu = (anchor) => {
-  Popover.open('sort', anchor, `<div class="menu-label">Sort by</div>` + Object.entries(SORTS).map(([k, s]) => `<button class="menu-item${App.view.sort === k ? ' on' : ''}" data-action="pick-sort" data-value="${k}" role="menuitemradio" aria-checked="${App.view.sort === k}">${icon(s.icon)}<span class="grow">${esc(s.label)}</span>${App.view.sort === k ? icon('check', 'sm') : ''}</button>`).join(''));
+const filterMenu = () => Popover.open('filter', $('filterBtn'), filterHTML(), 340);
+// Filters stay open so several can be combined in one visit.
+const refilter = (fkey) => {
+  search();
+  filterMenu();
+  const b = $('popover').querySelector(`[data-fkey="${CSS.escape(fkey)}"]`);
+  if (b) b.focus({ preventScroll: true });
 };
 const setFacet = (key, value) => {
   App.view.facets[key] = App.view.facets[key] === value && key === 'type' && value !== 'all' ? 'all' : value;
@@ -461,45 +454,40 @@ const setAddMode = (m, silent) => {
 };
 const setWeb = (k) => {
   Store.setPref('web', k);
-  renderEngineMenu();
-  $('engineMenu').classList.remove('open');
-  $('engineBtn').setAttribute('aria-expanded', 'false');
   Toast.show(`Web search: ${WEB_ENGINES[k].label}`, 'ok', WEB_ENGINES[k].icon);
 };
 const setQuickQty = (n) => { Store.setPref('quickQty', n); refreshRows(); updateHint(); Toast.show(`Default quick-add quantity: ${n}`, 'ok', 'bolt'); };
-const renderEngineMenu = () => {
-  $('engineMenu').innerHTML = `<div class="menu-label">Web search engine</div>` + Object.entries(WEB_ENGINES).map(([k, e]) => `<button class="menu-item${Store.state.prefs.web === k ? ' on' : ''}" data-action="set-web" data-id="${k}" role="menuitemradio" aria-checked="${Store.state.prefs.web === k}">${icon(e.icon)}<span class="grow">${esc(e.label)}</span>${Store.state.prefs.web === k ? icon('check', 'sm') : ''}</button>`).join('');
-};
 
-const packLabel = (l) => {
-  const it = l.item, id = esc(it.id);
+const lineNote = (l) => {
+  const it = l.item;
   const mode = ROUND_MODES[Store.roundingFor(it)];
   const exact = +(l.req / (it.bQty || 1)).toFixed(2);
-  if (l.manual) return `Packs <button class="lbl-link" data-action="reset-packs" data-id="${id}" title="Set by hand. Click to go back to automatic (${esc(mode.verb.toLowerCase())})">${icon('reset', 'xs')}auto</button>`;
-  return `Packs${l.req > 0 && !Number.isInteger(exact) ? ` <span class="rnd" title="${esc(mode.verb)} · exact ${exact}">${mode.glyph} ${exact}</span>` : ''}`;
-};
-const needExtra = (l) => {
   const spare = Store.lineSpare(l), short = Store.lineShort(l);
-  return spare > 0 ? `· ${fmtNum(spare)} spare` : short > 0 ? `<span class="short">· ${fmtNum(short)} short</span>` : '';
+  const bits = [it.isDynamic ? priceLabel(it) : `${it.p.toFixed(2)} per ${esc(it.bQty > 1 ? `${it.bQty} ${it.bType}` : packNoun(it))}`];
+  if (l.manual) bits.push(`set by hand <button class="link" data-action="reset-packs" data-id="${esc(it.id)}" title="${esc(mode.verb)}">use automatic</button>`);
+  else if (l.req > 0 && !Number.isInteger(exact)) bits.push(`<span title="${esc(mode.verb)}">${mode.glyph} ${exact}</span>`);
+  if (spare > 0) bits.push(`${fmtNum(spare)} spare`);
+  if (short > 0) bits.push(`<span class="short">${fmtNum(short)} short</span>`);
+  return bits.map(b => `<span>${b}</span>`).join('');
 };
 
 const lineHTML = (l) => {
   const it = l.item, id = esc(it.id);
-  const stepper = (field, val, label) => `<div class="field${field === 'sp' ? ' sp' : ''}"><label for="ln-${field}-${id}" id="lbl-${field}-${id}">${label}</label><div class="stepper${field === 'sp' ? ' sp' : ''}${field === 'pack' && l.manual ? ' manual' : ''}" id="stp-${field}-${id}"><button class="step" data-action="step" data-id="${id}" data-field="${field}" data-d="-1" aria-label="Decrease">${icon('minus')}</button><input type="number" inputmode="decimal" class="line-in" id="ln-${field}-${id}" data-id="${id}" data-field="${field}" value="${esc(String(fmtNum(val)))}" min="0" max="${MAX_QTY}"><button class="step" data-action="step" data-id="${id}" data-field="${field}" data-d="1" aria-label="Increase">${icon('plus')}</button></div></div>`;
-  return `<article class="line" id="line-${id}">
-<div class="line-top"><span class="drag-handle" draggable="${coarse() ? 'false' : 'true'}" data-drag="line" data-id="${id}" data-from="${esc(Store.state.active)}" title="Drag onto another calculation">${itemIcon(it)}</span>
-<div class="line-info"><div class="line-name"><span class="nm" dir="auto">${esc(it.n)}</span>${tierTag(it)}</div><div class="line-meta">${esc(String(it.bQty))} ${esc(it.bType)} / ${esc(packNoun(it))} · ${esc(it.isDynamic ? priceLabel(it) : it.p.toFixed(2) + ' EGP')}</div></div>
-<div class="line-cost" id="lc-${id}">${money(Store.lineCostP(l))} <small>EGP</small></div>
-<div class="line-tools">
-<button class="icon-btn sm" data-action="line-move-menu" data-id="${id}" aria-haspopup="true" aria-expanded="false" title="Move or copy to another calculation" aria-label="Move ${esc(it.n)}">${icon('move')}</button>
-<button class="icon-btn sm danger" data-action="remove-line" data-id="${id}" title="Remove" aria-label="Remove ${esc(it.n)}">${icon('trash')}</button>
-</div>
-</div>
+  const stepper = (field, val, label, name) => `<div class="field"><div class="stepper${field === 'pack' && l.manual ? ' manual' : ''}" id="stp-${field}-${id}"><button class="step" data-action="step" data-id="${id}" data-field="${field}" data-d="-1" tabindex="-1" aria-label="Less">${icon('minus', 'sm')}</button><input type="number" inputmode="decimal" class="line-in" id="ln-${field}-${id}" data-id="${id}" data-field="${field}" value="${esc(String(fmtNum(val)))}" min="0" max="${MAX_QTY}" aria-label="${esc(name)} for ${esc(it.n)}"><button class="step" data-action="step" data-id="${id}" data-field="${field}" data-d="1" tabindex="-1" aria-label="More">${icon('plus', 'sm')}</button></div><label for="ln-${field}-${id}">${label}</label></div>`;
+  return `<article class="line" id="line-${id}" data-id="${id}">
+<button class="line-pick" draggable="${coarse() ? 'false' : 'true'}" data-drag="line" data-action="pick-line" data-id="${id}" data-from="${esc(Store.state.active)}" aria-pressed="false" title="Click to select, drag to move" aria-label="Select ${esc(it.n)}">${icon(KIND_ICON[it.kind] || 'box')}<span class="tick">${icon('check', 'xs')}</span></button>
+<div class="line-name"><span class="nm" dir="auto">${esc(it.n)}</span>${tierTag(it)}</div>
+<div class="line-cost" id="lc-${id}">${money(Store.lineCostP(l))}</div>
 <div class="line-ctrls">
-${stepper('req', l.req, `Need · ${esc(it.bType)} <span class="spare" id="lsp-${id}">${needExtra(l)}</span>`)}
-${stepper('pack', l.packs, packLabel(l))}
-${it.isDynamic ? stepper('sp', l.sp, 'Supply price') : ''}
+${stepper('req', l.req, esc(it.bType), 'Quantity needed')}
+${stepper('pack', l.packs, `${esc(packNoun(it))}s`, 'Packs')}
+${it.isDynamic ? stepper('sp', l.sp, 'supply price', 'Supply price') : ''}
 </div>
+<div class="line-tools">
+<button class="icon-btn sm" data-action="line-move-menu" data-id="${id}" aria-haspopup="true" aria-expanded="false" title="Move or copy" aria-label="Move ${esc(it.n)}">${icon('move')}</button>
+<button class="icon-btn sm danger" data-action="remove-line" data-id="${id}" title="Remove" aria-label="Remove ${esc(it.n)}">${icon('x')}</button>
+</div>
+<div class="line-note" id="lsp-${id}">${lineNote(l)}</div>
 </article>`;
 };
 
@@ -509,31 +497,35 @@ const patchLine = (id, skipField) => {
   const it = l.item;
   const set = (f, v) => { const i = $(`ln-${f}-${id}`); if (i && f !== skipField) i.value = fmtNum(v); };
   set('req', l.req); set('pack', l.packs); if (it.isDynamic) set('sp', l.sp);
-  const c = $(`lc-${id}`); if (c) c.innerHTML = `${money(Store.lineCostP(l))} <small>EGP</small>`;
-  const s = $(`lsp-${id}`); if (s) s.innerHTML = needExtra(l);
-  const pl = $(`lbl-pack-${id}`); if (pl) pl.innerHTML = packLabel(l);
+  const c = $(`lc-${id}`); if (c) c.textContent = money(Store.lineCostP(l));
+  const s = $(`lsp-${id}`); if (s) s.innerHTML = lineNote(l);
   const ps = $(`stp-pack-${id}`); if (ps) ps.classList.toggle('manual', !!l.manual);
 };
 
 const tabHTML = (c, i) => {
   const on = c.id === Store.state.active;
   const n = c.lines.size;
-  return `<button class="tab ${hueCls(c)}${on ? ' on' : ''}${n ? '' : ' is-empty'}" id="tab-${esc(c.id)}" role="tab" aria-selected="${on}" data-action="switch-calc" data-cid="${esc(c.id)}" data-drop-cid="${esc(c.id)}" data-drag="calc" draggable="${coarse() ? 'false' : 'true'}" title="${esc(c.name)} · ${plural(n, 'item')} · ${money(Store.totalP(c.lines))} EGP${i < 9 ? ` · Alt ${i + 1}` : ''}"><span class="num">${i + 1}</span><span class="tab-text"><span class="tab-name">${esc(c.name)}</span><span class="tab-meta">${n ? `${money(Store.totalP(c.lines))}` : 'empty'}</span></span></button>`;
+  return `<div class="tab-row ${hueCls(c)}${on ? ' on' : ''}" role="listitem" data-drop-cid="${esc(c.id)}"><button class="tab${on ? ' on' : ''}" id="tab-${esc(c.id)}"${on ? ' aria-current="true"' : ''} data-action="switch-calc" data-cid="${esc(c.id)}" data-drag="calc" draggable="${coarse() ? 'false' : 'true'}" title="${esc(c.name)}, ${plural(n, 'item')}, ${money(Store.totalP(c.lines))} EGP${i < 9 ? ` (Alt ${i + 1})` : ''}"><span class="num">${i + 1}</span><span class="tab-name" dir="auto">${esc(c.name)}</span><span class="tab-meta">${n ? money(Store.totalP(c.lines)) : 'empty'}</span></button><button class="icon-btn sm tab-more" data-action="shelf-menu" data-cid="${esc(c.id)}" aria-haspopup="true" aria-expanded="false" aria-label="Actions for ${esc(c.name)}">${icon('more')}</button></div>`;
 };
+const miniTabHTML = (c, i) => `<button class="mtab ${hueCls(c)}${c.id === Store.state.active ? ' on' : ''}" data-action="switch-calc" data-cid="${esc(c.id)}"${c.id === Store.state.active ? ' aria-current="true"' : ''}><span class="num">${i + 1}</span><span dir="auto">${esc(c.name)}</span></button>`;
 
 const renderRail = () => {
   const st = Store.state;
-  const scroll = els.railTrack.scrollLeft;
+  const scroll = els.railTrack.scrollTop;
+  const held = els.railTrack.contains(document.activeElement) ? document.activeElement.id : null;
   els.railTrack.innerHTML = st.calcs.map(tabHTML).join('');
-  els.railTrack.scrollLeft = scroll;
+  els.railTrack.scrollTop = scroll;
+  if (held && $(held)) $(held).focus({ preventScroll: true });
   const on = $(`tab-${st.active}`);
   if (on) {
     const tr = els.railTrack.getBoundingClientRect(), r = on.getBoundingClientRect();
-    if (r.left < tr.left) els.railTrack.scrollLeft -= tr.left - r.left + 8;
-    else if (r.right > tr.right) els.railTrack.scrollLeft += r.right - tr.right + 8;
+    if (r.top < tr.top) els.railTrack.scrollTop -= tr.top - r.top;
+    else if (r.bottom > tr.bottom) els.railTrack.scrollTop += r.bottom - tr.bottom;
   }
-  els.rail.classList.toggle('solo', st.calcs.length < 2);
-  els.rail.classList.toggle('dense', st.calcs.length > 3);
+  const mini = $('trayTabs');
+  const left = mini.scrollLeft;
+  mini.innerHTML = st.calcs.map(miniTabHTML).join('');
+  mini.scrollLeft = left;
 };
 
 const renderTotals = () => {
@@ -543,19 +535,21 @@ const renderTotals = () => {
   const tot = money(Store.totalP(c));
   const packs = Store.packsTotal(c);
   els.trayTotal.innerHTML = `${tot} <small>EGP</small>`;
-  els.traySub.textContent = n ? `${plural(n, 'item')} · ${plural(packs, 'pack')}` : 'No items yet';
+  els.traySub.textContent = n ? `${plural(n, 'item')}, ${plural(packs, 'pack')}` : 'No items yet';
+  $('undoBtn').disabled = !Store.undoStack.length;
+  $('redoBtn').disabled = !Store.redoStack.length;
   els.trayBarCount.textContent = n;
   els.trayBarLabel.textContent = c.name;
   els.trayBarTotal.textContent = `${tot} EGP`;
   const others = st.calcs.filter(x => x.id !== st.active);
-  els.trayBarCalcs.innerHTML = multi() ? `<span class="num on">${calcPos(c)}</span>` + (others.length ? `<span class="num more">+${others.length}</span>` : '') : '';
+  els.trayBarCalcs.innerHTML = multi() ? `<span class="num ${hueCls(c)}">${calcPos(c)}</span><span class="sr-only">and ${others.length} more</span>` : '';
   els.trayBar.classList.toggle('is-empty', !n && !multi());
   const g = Store.grandTotalP();
   els.grand.hidden = !multi();
-  els.grand.innerHTML = `${icon('board', 'sm')}<span class="grow">All ${st.calcs.length} calculations</span><b>${money(g)} <small>EGP</small></b>${icon('chev-right', 'sm')}`;
+  els.grand.innerHTML = `<span>All ${st.calcs.length} together</span><b>${money(g)}</b>`;
   els.dockCount.textContent = st.calcs.length;
   els.dockCount.hidden = !multi();
-  document.querySelectorAll('#tray [data-action="clear-tray"],#tray [data-action="copy-tray"],#tray [data-action="download-json"],#tray [data-action="download-csv"]').forEach(b => b.disabled = !n);
+  document.querySelectorAll('#tray [data-needs-lines]').forEach(b => b.disabled = !n);
   document.title = multi() ? `${c.name} · LX Search ${VERSION}` : `LX Search ${VERSION}`;
 };
 
@@ -567,12 +561,13 @@ const renderTray = () => {
   els.dot.innerHTML = `<span class="num">${calcPos(c)}</span>`;
   els.trayStatus.textContent = `${calcPos(c)} of ${st.calcs.length}`;
   els.trayStatus.hidden = !multi();
-  $('tray').style.setProperty('--calc', `var(--c${c.hue})`);
+  document.documentElement.dataset.hue = c.hue;
   renderRail();
   const lines = Array.from(c.lines.values()).reverse();
   els.lines.innerHTML = lines.length ? lines.map(lineHTML).join('') :
-    `<div class="tray-empty"><span class="empty-art">${icon('tray')}</span><div><b class="tray-empty-title">${esc(c.name)} is empty</b><br>Search on the left and press ⏎,<br>or type <b class="hint-cmd">concor 5 x30</b>.${multi() ? `<br><span class="tray-empty-tip">Drag medicines here from another calculation's tab.</span>` : ''}</div></div>`;
+    `<div class="tray-empty"><h3>Nothing in ${esc(c.name)} yet</h3><p>Find a medicine and add a quantity, or paste a whole list at once.</p><button class="btn" data-action="open-paste">${icon('paste', 'sm')}<span>Paste a list</span></button></div>`;
   renderTotals();
+  renderBulk();
 };
 
 const openTray = () => { if (!narrow()) return; document.body.classList.add('tray-open'); FocusTrap.set($('tray')); setTimeout(() => { const f = $('tray').querySelector('.tray-close'); if (f) f.focus({ preventScroll: true }); }, 60); };
@@ -664,6 +659,12 @@ const doUndo = () => {
   if (label) Toast.show(`Undid: ${label}`, 'ok', 'undo');
   else Toast.show('Nothing to undo', 'warn', 'undo');
 };
+const doRedo = () => {
+  Toast.clearUndo();
+  const label = Store.redo();
+  if (label) Toast.show(`Redid: ${label}`, 'ok', 'redo');
+  else Toast.show('Nothing to redo', 'warn', 'redo');
+};
 const stepLine = (id, field, d) => {
   const l = Store.state.lines.get(id);
   if (!l) return;
@@ -706,6 +707,7 @@ ${swatchesHTML(c)}
 <button class="menu-item" data-action="dup-calc" data-cid="${esc(cid)}">${icon('copy')}<span class="grow">Duplicate</span></button>
 ${others ? `<button class="menu-item" data-action="merge-menu" data-cid="${esc(cid)}"${d}>${icon('merge')}<span class="grow">Merge into…</span>${icon('chev-right', 'sm')}</button>` : ''}
 <button class="menu-item" data-action="copy-calc" data-cid="${esc(cid)}"${d}>${icon('copy')}<span class="grow">Copy summary</span></button>
+<button class="menu-item" data-action="print-calc" data-cid="${esc(cid)}"${d}>${icon('print')}<span class="grow">Print</span></button>
 <button class="menu-item" data-action="json-calc" data-cid="${esc(cid)}"${d}>${icon('download')}<span class="grow">Download JSON</span></button>
 <button class="menu-item" data-action="csv-calc" data-cid="${esc(cid)}"${d}>${icon('table')}<span class="grow">Download CSV</span></button>
 <div class="menu-sep"></div>
@@ -744,7 +746,7 @@ ${drag ? `<span class="col-grip" aria-hidden="true">${icon('drag', 'sm')}</span>
 </header>
 <div class="col-total"><b>${money(Store.totalP(c.lines))}</b> <small>EGP</small><span>${plural(lines.length, 'item')} · ${plural(Store.packsTotal(c.lines), 'pack')}</span></div>
 <div class="col-items">${lines.length ? lines.map(l => `<button class="col-item${hitOf(l) ? ' hit' : ''}" data-drag="line" draggable="${drag}" data-id="${esc(l.item.id)}" data-from="${esc(c.id)}" data-action="board-item-menu" aria-haspopup="true" aria-expanded="false" title="${drag ? 'Drag to another calculation, or click for options' : 'Tap to move or copy'}">${itemIcon(l.item)}<span class="ci-main"><span class="ci-name" dir="auto">${esc(l.item.n)} ${tierTag(l.item)}</span><span class="ci-sub">${fmtNum(l.req)} ${esc(l.item.bType)} → ${esc(packWord(l.item, l.packs))}${l.manual ? ' · manual' : ''}</span></span><span class="ci-cost">${money(Store.lineCostP(l))}</span></button>`).join('') : `<div class="col-empty">${drag ? 'Drop medicines here' : 'No medicines yet'}</div>`}</div>
-<footer class="col-foot">${on ? `<span class="col-current">${icon('check', 'sm')}Current</span>` : `<button class="pill-btn ghost" data-action="open-calc" data-cid="${esc(c.id)}">${icon('target')}<span>Open</span></button>`}</footer>
+<footer class="col-foot">${on ? `<span class="col-current">${icon('check', 'sm')}Current</span>` : `<button class="btn" data-action="open-calc" data-cid="${esc(c.id)}">Open</button>`}</footer>
 </section>`;
   }).join('');
   const any = cols.trim().length > 0;
@@ -754,9 +756,11 @@ const renderBoard = () => {
   const st = Store.state;
   const items = st.calcs.reduce((a, c) => a + c.lines.size, 0);
   els.boardSub.innerHTML = `${plural(st.calcs.length, 'calculation')} · ${plural(items, 'line')} · <b>${money(Store.grandTotalP())} EGP</b>`;
-  els.boardHint.innerHTML = coarse() ? `${icon('info', 'sm')}Tap a medicine to move or copy it · tap Open to work on a calculation` : `${icon('info', 'sm')}Drag medicines between calculations · hold <kbd class="kbd">Alt</kbd> while dropping to copy · drag a header to reorder · <kbd class="kbd">Alt 1–9</kbd> jumps straight to a calc`;
+  const med = App.boardView === 'med';
+  els.boardHint.innerHTML = med ? 'Numbers are packs. Pick a calculation number to open it.' : coarse() ? 'Tap a medicine to move or copy it.' : 'Drag a medicine to move it, hold Alt to copy. Drag a header to reorder.';
   const sl = els.boardCols.scrollLeft;
-  els.boardCols.innerHTML = boardHTML();
+  els.boardCols.classList.toggle('as-table', med);
+  els.boardCols.innerHTML = med ? medTableHTML() : boardHTML();
   els.boardCols.scrollLeft = sl;
 };
 const openBoard = (filter) => {
@@ -903,7 +907,7 @@ const renderSettings = () => {
 <div class="seg" role="radiogroup" aria-label="${esc(e.label)} rounding">${Object.entries(ROUND_MODES).map(([k, m]) => segBtn(mode === k, 'set-rounding', `data-engine="${esc(id)}" data-mode="${k}"`, `<span class="glyph">${m.glyph}</span><span>${esc(m.label)}${k === DEFAULT_ROUND ? ' <small>default</small>' : ''}</span>`, `rnd:${id}:${k}`)).join('')}</div>
 <div class="set-example">${exampleHTML(ex, mode)}</div></div>`;
   }).join('');
-  $('settingsSheet').innerHTML = `<div class="sheet-head"><span class="row-icon">${icon('gear')}</span><div style="min-width:0"><h2 class="sheet-title" id="settingsTitle">Settings</h2><div class="sheet-desc">Saved on this device.</div></div><button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('x')}</button></div>
+  $('settingsSheet').innerHTML = `<div class="sheet-head"><div style="min-width:0"><h2 class="sheet-title" id="settingsTitle">Settings</h2><div class="sheet-desc">Saved on this device.</div></div><button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('x')}</button></div>
 <section class="set-sec"><div class="sheet-sec-label">Rounding rules</div><p class="set-help">When a need doesn't fill whole packs (like 1020 IU with 300 IU pens = 3.4 pens), choose what happens. <b>Nearest</b> gives 3, <b>Up</b> gives 4, <b>Down</b> gives 3. Every calculation updates right away. Packs you typed by hand stay as they are.</p>
 ${rows}
 <label class="set-toggle"><span><b>Never less than 1 pack</b><span>If the need is above 0 but rounds to 0 packs, use 1 pack.</span></span><button class="switch${p.minOne ? ' on' : ''}" role="switch" aria-checked="${p.minOne}" data-action="toggle-min-one" data-fkey="minone" aria-label="Never less than 1 pack"></button></label>
@@ -912,7 +916,7 @@ ${rows}
 <div class="set-line"><span>Quantities typed as</span><div class="seg" role="radiogroup">${segBtn(p.addMode === 'unit', 'set-add-mode', 'data-id="unit"', `${icon('ruler')}<span>Units</span>`, 'am:unit')}${segBtn(p.addMode === 'pack', 'set-add-mode', 'data-id="pack"', `${icon('box')}<span>Packs</span>`, 'am:pack')}</div></div>
 <div class="set-line"><span>Default quick-add quantity</span><div class="seg" role="radiogroup">${QUICK_SIZES.map(n => segBtn(quickQty() === n, 'set-quick-qty', `data-value="${n}"`, String(n), `qq:${n}`)).join('')}</div></div></section>
 <section class="set-sec"><div class="sheet-sec-label">Appearance &amp; lookups</div>
-<div class="set-line"><span>Theme</span><div class="seg" role="radiogroup">${['system', 'light', 'dark'].map(m => segBtn(theme === m, 'set-theme', `data-value="${m}"`, `${icon(THEME[m].icon)}<span>${THEME[m].label}</span>`, `th:${m}`)).join('')}</div></div>
+<div class="set-line"><span>Theme</span><div class="seg" role="radiogroup">${['system', 'light', 'dark'].map(m => segBtn(theme === m, 'set-theme', `data-value="${m}"`, `<span>${THEME[m].label}</span>`, `th:${m}`)).join('')}</div></div>
 <div class="set-line"><span>Web search</span><div class="seg wrap" role="radiogroup">${Object.entries(WEB_ENGINES).map(([k, w]) => segBtn(p.web === k, 'set-web-pref', `data-id="${k}"`, `<span>${esc(w.label.replace(' Search', ''))}</span>`, `web:${k}`)).join('')}</div></div></section>
 <section class="set-sec"><div class="sheet-sec-label">Medicine catalog</div><p class="set-help">The app ships with a built-in copy of <b>data/drugs.json</b>, so it opens straight from the file. After you edit drugs.json, press Refresh to load it. Your calculations are kept, and prices update to match.</p>
 <div class="set-status">${icon('info', 'sm')}<span>${catalogStatus()}</span></div>
@@ -977,6 +981,7 @@ ${multi() ? `<div class="target-pills" id="dTargets" role="radiogroup" aria-labe
 <div class="quick">${item.isDynamic ? `<input type="number" inputmode="decimal" class="sp" id="dSp" placeholder="Supply price" min="0" aria-label="Supply price"><span class="sep"></span>` : ''}<input type="number" inputmode="decimal" id="dQty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity"><button class="add-btn" data-action="detail-add" aria-label="Add">${icon('plus')}</button></div>
 <div class="seg" role="radiogroup" aria-label="Quantity unit"><button class="seg-btn" data-action="detail-mode" data-id="unit" id="dmUnit" role="radio">${esc(item.bType)}</button><button class="seg-btn" data-action="detail-mode" data-id="pack" id="dmPack" role="radio">${esc(packNoun(item)[0].toUpperCase() + packNoun(item).slice(1))}s</button></div>
 </div>
+${item.bQty > 1 ? `<div class="pack-picks" aria-label="Quick amounts">${[1, 2, 3, 6].map(n => `<button class="opt" data-action="detail-packs" data-value="${n}">${esc(packWord(item, n))}</button>`).join('')}</div>` : ''}
 <div class="sheet-preview" id="dPreview"></div>
 ${item.bQty > 1 ? `<div class="sheet-note">${icon('calc', 'sm')}<span>Rounding: <b>${esc(mode.verb.toLowerCase())}</b></span><button class="lbl-link" data-action="open-settings">change</button></div>` : ''}
 <div class="sheet-sec-label">Look it up</div>
@@ -987,6 +992,8 @@ ${item.bQty > 1 ? `<div class="sheet-note">${icon('calc', 'sm')}<span>Rounding: 
   $('detailModal').classList.add('open');
   $('detailModal').setAttribute('aria-hidden', 'false');
   FocusTrap.set(sheet);
+  // Phones only raise the number pad when focus happens inside the tap itself.
+  if (coarse()) { (item.isDynamic ? $('dSp') : $('dQty')).focus({ preventScroll: true }); return; }
   setTimeout(() => { const f = item.isDynamic ? $('dSp') : $('dQty'); if (f && !coarse()) f.focus({ preventScroll: true }); else sheet.focus({ preventScroll: true }); }, 80);
 };
 const syncDetailMode = () => { const m = App.detail.mode; $('dmUnit').classList.toggle('on', m === 'unit'); $('dmPack').classList.toggle('on', m === 'pack'); $('dmUnit').setAttribute('aria-checked', String(m === 'unit')); $('dmPack').setAttribute('aria-checked', String(m === 'pack')); };
@@ -1003,7 +1010,7 @@ const detailAdd = () => {
   addFeedback(r, item);
 };
 const closeModal = () => {
-  const open = ['settingsModal', 'detailModal'].map($).find(m => m.classList.contains('open'));
+  const open = ['settingsModal', 'detailModal', 'pasteModal', 'helpModal'].map($).find(m => m.classList.contains('open'));
   if (!open) return false;
   open.classList.remove('open');
   open.setAttribute('aria-hidden', 'true');
@@ -1020,30 +1027,27 @@ const ACTIONS = {
   noop: () => {},
   'cycle-theme': cycleTheme,
   'open-file-upload': () => $('fileUpload').click(),
-  'toggle-engine-menu': () => { const m = $('engineMenu'); const o = m.classList.toggle('open'); $('engineBtn').setAttribute('aria-expanded', String(o)); },
-  'set-web': (t) => setWeb(t.dataset.id),
-  'set-web-pref': (t) => { Store.setPref('web', t.dataset.id); renderEngineMenu(); },
+  'set-web-pref': (t) => Store.setPref('web', t.dataset.id),
   'open-cmdk': () => Palette.open(),
   'clear-input': () => { els.in.value = ''; App.armed = false; App.armedId = null; search(); els.in.focus(); },
   'set-facet': (t) => setFacet(t.dataset.facet, t.dataset.value),
-  'pick-facet': (t) => { setFacet(t.dataset.facet, t.dataset.value); },
+  'pick-facet': (t) => { const f = App.view.facets, k = t.dataset.facet, v = t.dataset.value; f[k] = f[k] === v ? 'all' : v; refilter(`${k}:${v}`); },
+  'clear-sort': () => { App.view.sort = 'relevance'; search(); },
   'clear-facet': (t) => setFacet(t.dataset.id, 'all'),
   'clear-facets': clearFacets,
-  'facet-menu': (t) => facetMenu(t.dataset.id, t),
-  'sort-menu': (t) => sortMenu(t),
-  'pick-sort': (t) => { App.view.sort = t.dataset.value; Popover.close(); search(); },
+  'filter-menu': filterMenu,
+  'pick-sort': (t) => { App.view.sort = t.dataset.value; refilter(`sort:${t.dataset.value}`); },
   'set-add-mode': (t) => setAddMode(t.dataset.id, settingsOpen()),
   arm: (t) => armById(t.dataset.id),
   try: (t) => tryExample(t.dataset.value),
   'clear-recent': () => { Store.state.recent = []; Store.persist(); search(); },
   'quick-add': (t) => quickAdd(t.dataset.id, t),
-  'web-menu': (t) => webMenu(t.dataset.id, t),
   'copy-item': (t) => copyItem(t.dataset.id),
   details: (t) => openDetails(t.dataset.id),
-  'close-pop': () => setTimeout(() => Popover.close(), 0),
   'close-modal': closeModal,
   'detail-add': detailAdd,
   'detail-mode': (t) => { App.detail.mode = t.dataset.id; syncDetailMode(); detailPreview(); },
+  'detail-packs': (t) => { App.detail.mode = 'pack'; $('dQty').value = t.dataset.value; syncDetailMode(); detailPreview(); },
   'detail-target': (t) => { App.detail.target = t.dataset.cid; detailTargets(); detailPreview(); },
   'remove-line': (t) => removeLine(t.dataset.id),
   'reset-packs': (t) => { if (Store.resetPacks(t.dataset.id)) patchLine(t.dataset.id); },
@@ -1058,13 +1062,13 @@ const ACTIONS = {
   'copy-all': copyAll,
   'download-all-json': downloadAllJSON,
   'download-all-csv': downloadAllCSV,
-  'save-order': () => Toast.show('Everything saves automatically', 'ok', 'save'),
   'new-calc': (t, e) => newCalc({ focusTitle: !!(e && e.detail) }),
   'new-calc-board': () => { if (newCalc()) setTimeout(() => { const cols = els.boardCols.querySelectorAll('.col-name'); const last = cols[cols.length - 1]; if (last && !coarse()) { last.focus(); last.select(); last.closest('.col').scrollIntoView({ inline: 'nearest', block: 'nearest' }); } }, 30); },
   'switch-calc': (t) => switchCalc(t.dataset.cid),
   'open-calc': (t) => { switchCalc(t.dataset.cid, { silent: true }); closeBoard(); if (narrow()) openTray(); },
   'target-menu': (t) => targetMenu(t),
   'calc-menu': (t) => Popover.open(`calc:${Store.state.active}`, t, calcMenuHTML(Store.state.active, 'tray'), 230),
+  'shelf-menu': (t) => Popover.open(`shelf:${t.dataset.cid}`, t, calcMenuHTML(t.dataset.cid, 'tray'), 230),
   'col-menu': (t) => Popover.open(`col:${t.dataset.cid}`, t, calcMenuHTML(t.dataset.cid, 'board'), 230),
   'calc-menu-back': (t) => Popover.swap(`calc:${t.dataset.cid}`, calcMenuHTML(t.dataset.cid, boardOpen() ? 'board' : 'tray')),
   'color-menu': (t) => { const c = Store.activeCalc(); Popover.open(`color:${c.id}`, t, `<div class="menu-label">Color for ${esc(c.name)}</div>${swatchesHTML(c)}`, 200); },
@@ -1089,11 +1093,12 @@ const ACTIONS = {
   'set-quick-qty': (t) => setQuickQty(parseFloat(t.dataset.value)),
   'set-theme': (t) => setTheme(t.dataset.value),
   undo: doUndo,
+  redo: doRedo,
   'open-tray': openTray,
   'close-tray': closeTray
 };
-const MENU_OPENERS = new Set(['facet-menu', 'sort-menu', 'web-menu', 'target-menu', 'calc-menu', 'col-menu', 'color-menu', 'line-move-menu', 'board-item-menu']);
-const POP_KEEP = new Set(['merge-menu', 'calc-menu-back', 'recolor']);
+const MENU_OPENERS = new Set(['filter-menu', 'target-menu', 'calc-menu', 'shelf-menu', 'col-menu', 'color-menu', 'line-move-menu', 'board-item-menu']);
+const POP_KEEP = new Set(['merge-menu', 'calc-menu-back', 'recolor', 'pick-facet', 'pick-sort']);
 
 const clearDrop = () => document.querySelectorAll('.drop-over,.drop-self').forEach(n => n.classList.remove('drop-over', 'drop-self'));
 const bindDrag = () => {
@@ -1134,7 +1139,8 @@ const bindDrag = () => {
     if (!d || !z) return;
     e.preventDefault();
     const to = z.dataset.dropCid;
-    if (d.type === 'line' && to !== d.from) transfer(d.id, d.from, to, e.altKey || e.ctrlKey || e.metaKey ? 'copy' : 'move');
+    const mode = e.altKey || e.ctrlKey || e.metaKey ? 'copy' : 'move';
+    if (d.type === 'line' && to !== d.from) { if (isPicked(d)) bulkTransfer(to, mode); else transfer(d.id, d.from, to, mode); }
     else if (d.type === 'calc' && to !== d.cid && to !== '__new') Store.moveCalc(d.cid, Store.indexOf(to));
   });
   document.addEventListener('dragend', () => { App.drag = null; clearDrop(); document.body.classList.remove('dragging-line', 'dragging-calc'); });
@@ -1145,8 +1151,7 @@ const bind = () => {
     const t = e.target.closest('[data-action]');
     const inPop = e.target.closest('#popover');
     if (Popover.owner && !inPop && !(t && MENU_OPENERS.has(t.dataset.action))) Popover.close();
-    if (!e.target.closest('.menu-anchor')) { $('engineMenu').classList.remove('open'); $('engineBtn').setAttribute('aria-expanded', 'false'); }
-    if (e.target === $('detailModal') || e.target === $('settingsModal')) { closeModal(); return; }
+    if (e.target.classList.contains('modal')) { closeModal(); return; }
     if (e.target === els.board) { closeBoard(); return; }
     if (!t || t.disabled) return;
     const fn = ACTIONS[t.dataset.action];
@@ -1172,6 +1177,7 @@ const bind = () => {
       if (r.ok) { if (r.clamped) { t.value = MAX_QTY; Toast.show('Maximum amount is 999,999', 'warn'); } patchLine(t.dataset.id, t.dataset.field); }
     }
   });
+  document.addEventListener('focusin', (e) => { if (e.target.matches('.line-in, .quick-in')) e.target.select(); });
   document.addEventListener('focusout', (e) => {
     const t = e.target;
     if (t.classList && t.classList.contains('line-in') && t.value === '') { Store.edit(t.dataset.id, t.dataset.field, 0); patchLine(t.dataset.id); }
@@ -1195,7 +1201,7 @@ const bind = () => {
       return;
     }
     if ((t.id === 'dQty' || t.id === 'dSp') && e.key === 'Enter') { e.preventDefault(); if (t.id === 'dSp') $('dQty').focus(); else detailAdd(); return; }
-    if (t.classList && t.classList.contains('line-in') && e.key === 'Enter') { e.preventDefault(); t.blur(); }
+    if (t.classList && t.classList.contains('line-in') && e.key === 'Enter') { e.preventDefault(); t.blur(); if (!narrow()) els.in.focus({ preventScroll: true }); }
     if (t.classList && t.classList.contains('col-name')) {
       if (e.key === 'Enter') { e.preventDefault(); t.blur(); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const c = Store.calc(t.dataset.cid); if (c) t.value = c.name; t.blur(); }
@@ -1264,7 +1270,7 @@ const bind = () => {
   els.res.addEventListener('scroll', () => Popover.close(), { passive: true });
   els.lines.addEventListener('scroll', () => Popover.close(), { passive: true });
   els.boardCols.addEventListener('scroll', () => Popover.close(), { passive: true, capture: true });
-  els.railTrack.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { els.railTrack.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  els.railTrack.addEventListener('scroll', () => Popover.close(), { passive: true });
   window.addEventListener('resize', () => { Popover.close(); if (!narrow()) closeTray(); });
   document.addEventListener('wheel', () => { const a = document.activeElement; if (a && a.tagName === 'INPUT' && a.type === 'number') a.blur(); }, { passive: true });
 
@@ -1303,7 +1309,7 @@ const omniKeydown = (e) => {
     e.preventDefault();
     const intent = parseCommand(els.in.value);
     const target = getTarget(intent);
-    if (st === 'SEARCHING' && target) armItem(target.item);
+    if ((st === 'SEARCHING' || st === 'IDLE') && target) armItem(target.item);
     else if (st === 'ARMED_PENDING_QTY' || st === 'ARMED_WITH_QTY') commitIntent(intent, target, { useDefault: st === 'ARMED_PENDING_QTY', keep: e.shiftKey ? els.in.value : null, openTray: e.ctrlKey || e.metaKey });
     else if (st === 'ARMED_NEEDS_PRICE') { els.priceWrap.hidden = false; els.price.focus({ preventScroll: true }); }
     return;
@@ -1324,42 +1330,45 @@ const globalKeydown = (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const a = document.activeElement;
   const typing = a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+  const ownUndo = typing && (a.type === 'text' || a.type === 'textarea') && a.value;
+  if (Popover.owner && !typing && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    const list = Array.from($('popover').querySelectorAll('button:not(:disabled)'));
+    if (list.length) { e.preventDefault(); const i = list.indexOf(a); list[(i + (e.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + list.length) % list.length].focus(); }
+    return;
+  }
   if (e.altKey && !mod && !e.shiftKey) {
     const dm = /^Digit([1-9])$/.exec(e.code);
     if (dm) { e.preventDefault(); const c = Store.byPosition(parseInt(dm[1], 10)); if (c) { switchCalc(c.id, { silent: true }); if (boardOpen()) renderBoard(); } else Toast.show(`There is no calculation #${dm[1]}`, 'warn'); return; }
     if (e.code === 'KeyN') { e.preventDefault(); newCalc(); return; }
+    if (e.code === 'KeyL') { e.preventDefault(); openPaste(); return; }
     if (e.code === 'KeyB') { e.preventDefault(); boardOpen() ? closeBoard() : openBoard(); return; }
     if (e.code === 'BracketRight' || e.code === 'PageDown') { e.preventDefault(); Store.switchBy(1); return; }
     if (e.code === 'BracketLeft' || e.code === 'PageUp') { e.preventDefault(); Store.switchBy(-1); return; }
   }
   if (mod && !e.shiftKey && e.code === 'KeyZ') {
-    if (typing && a.type === 'text' && a.value) return;
+    if (ownUndo) return;
     e.preventDefault(); doUndo(); return;
+  }
+  if (mod && ((e.shiftKey && e.code === 'KeyZ') || e.code === 'KeyY')) {
+    if (ownUndo) return;
+    e.preventDefault(); doRedo(); return;
   }
   if (mod && e.code === 'KeyK') { e.preventDefault(); Palette.toggle(); return; }
   if (mod && e.code === 'KeyS') { e.preventDefault(); Store.persistNow(); Toast.show('Everything saves automatically', 'ok', 'save'); return; }
   if (Palette.isOpen()) return;
   if (e.key === 'Escape') {
-    if (Popover.owner) { Popover.close(); return; }
-    if ($('engineMenu').classList.contains('open')) { $('engineMenu').classList.remove('open'); return; }
+    if (Popover.owner) { const back = $('popover')._anchor; Popover.close(); if (back && back.isConnected) back.focus({ preventScroll: true }); return; }
     if (closeModal()) return;
     if (closeBoard()) return;
     if (document.body.classList.contains('tray-open')) { closeTray(); return; }
     return;
   }
-  if (e.code === 'Slash' && !typing && !mod && !boardOpen()) { e.preventDefault(); closeTray(); els.in.focus({ preventScroll: true }); els.in.select(); }
-};
-
-const reveal = () => {
-  const done = () => { document.documentElement.classList.remove('booting'); const p = $('lxPreloader'); if (p) { p.classList.add('hide'); setTimeout(() => p.remove(), 500); } };
-  if (document.fonts && document.fonts.load) Promise.race([Promise.all(['400', '500', '600', '700'].map(w => document.fonts.load(`${w} 1rem Outfit`))), new Promise(r => setTimeout(r, 1200))]).then(done, done);
-  else setTimeout(done, 200);
+  if (e.key === '?' && !typing) { e.preventDefault(); openHelp(); return; }
+  if (e.code === 'Slash' && !e.shiftKey && !typing && !mod && !boardOpen()) { e.preventDefault(); closeTray(); els.in.focus({ preventScroll: true }); els.in.select(); }
 };
 
 const bootError = (err) => {
-  document.documentElement.classList.remove('booting');
-  const p = $('lxPreloader'); if (p) p.remove();
-  $('resultsList').innerHTML = `<div class="empty"><span class="empty-art">${icon('warning')}</span><h3>Catalog failed to load</h3><p>The medicine list could not be read (${esc(err && err.message ? err.message : 'unknown error')}). Make sure js/data.js sits next to index.html and reload.</p></div>`;
+  $('resultsList').innerHTML = `<div class="empty"><h3>Catalog failed to load</h3><p>The medicine list could not be read (${esc(err && err.message ? err.message : 'unknown error')}). Make sure js/data.js sits next to index.html and reload.</p></div>`;
 };
 
 const boot = async () => {
@@ -1367,11 +1376,11 @@ const boot = async () => {
     in: $('omniInput'), omnibar: $('omnibar'), lead: $('omniLead'), clear: $('omniClear'), hint: $('omniHint'), target: $('omniTarget'),
     price: $('omniPriceInput'), priceWrap: $('omniPriceWrap'), typeSeg: $('typeSeg'), chips: $('facetChips'),
     res: $('resultsList'), meta: $('resultsMeta'), trayTitle: $('trayTitle'), trayStatus: $('trayStatus'), dot: $('calcDot'),
-    rail: $('calcRail'), railTrack: $('railTrack'), lines: $('trayLines'), trayTotal: $('trayTotal'), traySub: $('traySub'), grand: $('grandRow'),
+    railTrack: $('railTrack'), lines: $('trayLines'), trayTotal: $('trayTotal'), traySub: $('traySub'), grand: $('grandRow'),
     trayBar: $('trayBar'), trayBarCount: $('trayBarCount'), trayBarTotal: $('trayBarTotal'), trayBarLabel: $('trayBarLabel'), trayBarCalcs: $('trayBarCalcs'),
     dockCount: $('dockCalcCount'), board: $('board'), boardPanel: $('boardPanel'), boardCols: $('boardCols'), boardSub: $('boardSub'), boardHint: $('boardHint'), boardFilter: $('boardFilter')
   });
-  $('cmdkHint').textContent = `${isMac ? '⌘' : 'Ctrl '}K`;
+  $('cmdkBtn').title = `Commands (${MOD} K)`;
   applyTheme();
   const stored = Catalog.readStored();
   const initial = stored || window.LX_DATA;
@@ -1382,12 +1391,11 @@ const boot = async () => {
   const boot = Store.init(App.db);
   bind();
   Palette.init();
-  renderEngineMenu();
+  bindManage();
   renderModeSeg();
   search();
   renderTray();
-  reveal();
-  if (boot && boot.migrated && Store.state.calcs.length > 1) setTimeout(() => Toast.show(`Welcome to ${VERSION} — your orders are now ${Store.state.calcs.length} calculations`, 'ok', 'sparkle'), 900);
+  if (boot && boot.migrated && Store.state.calcs.length > 1) setTimeout(() => Toast.show(`Welcome to ${VERSION} — your orders are now ${Store.state.calcs.length} calculations`, 'ok', 'check'), 900);
   if (!coarse()) els.in.focus({ preventScroll: true });
   if ((new URLSearchParams(location.search).get('selftest') === '1' || document.documentElement.dataset.selftest === '1') && window.runSelfTest) window.runSelfTest();
 };

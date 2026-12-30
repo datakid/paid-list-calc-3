@@ -13,6 +13,7 @@ const Store = (() => {
   const state = { calcs: [], active: null, seq: 0, prefs: { web: 'brave', addMode: 'unit', quickQty: 1, rounding: {}, minOne: true }, recent: [] };
   const listeners = new Set();
   let undoStack = [];
+  let redoStack = [];
   let saveTimer = null;
   let lastUndo = { key: null, at: 0 };
 
@@ -151,6 +152,7 @@ const Store = (() => {
     const now = Date.now();
     if (key && lastUndo.key === key && now - lastUndo.at < 1500) { lastUndo.at = now; return; }
     lastUndo = { key: key || null, at: now };
+    redoStack = [];
     undoStack.push({ label, snap: snapshot() });
     if (undoStack.length > MAX_UNDO) undoStack.shift();
   };
@@ -158,6 +160,17 @@ const Store = (() => {
     const e = undoStack.pop();
     lastUndo = { key: null, at: 0 };
     if (!e) return null;
+    redoStack.push({ label: e.label, snap: snapshot() });
+    restore(e.snap);
+    persist();
+    emit({ type: 'undo', label: e.label });
+    return e.label;
+  };
+  const redo = () => {
+    const e = redoStack.pop();
+    lastUndo = { key: null, at: 0 };
+    if (!e) return null;
+    undoStack.push({ label: e.label, snap: snapshot() });
     restore(e.snap);
     persist();
     emit({ type: 'undo', label: e.label });
@@ -362,6 +375,59 @@ const Store = (() => {
     return { ok: true, merged, item: l.item, to, from };
   };
 
+  const transferMany = (ids, fromId, toId, mode = 'move') => {
+    const from = calc(fromId);
+    const lines = from ? ids.map(id => from.lines.get(id)).filter(Boolean) : [];
+    const fresh = toId === '__new';
+    if (fresh && state.calcs.length >= MAX_CALCS) return { ok: false, reason: 'full' };
+    let to = fresh ? null : calc(toId);
+    if (!lines.length || (!fresh && (!to || from === to))) return { ok: false };
+    pushUndo(`${mode === 'copy' ? 'copied' : 'moved'} ${lines.length} medicines`);
+    if (fresh) { to = makeCalc(); state.calcs.push(to); }
+    let merged = 0;
+    lines.forEach(l => { if (mergeLineInto(to, l)) merged++; if (mode !== 'copy') from.lines.delete(l.item.id); });
+    touch(from, to);
+    persist();
+    emit({ type: 'transfer', calcId: to.id, fromId: from.id });
+    return { ok: true, count: lines.length, merged, to, from };
+  };
+
+  const removeMany = (ids, calcId) => {
+    const c = target(calcId);
+    const hit = c ? ids.filter(id => c.lines.has(id)) : [];
+    if (!hit.length) return 0;
+    pushUndo(`removed ${hit.length} medicines`);
+    hit.forEach(id => c.lines.delete(id));
+    touch(c);
+    persist();
+    emit({ type: 'remove', calcId: c.id });
+    return hit.length;
+  };
+
+  // entries: [{ id, req, sp, calcId? }]. One undo step for the whole batch.
+  const addMany = (entries, toId) => {
+    const fresh = toId === '__new';
+    if (fresh && state.calcs.length >= MAX_CALCS) return { ok: false, reason: 'full' };
+    const good = entries.filter(e => { const it = get(e.id); return it && e.req > 0 && e.req <= MAX_QTY && (!it.isDynamic || e.sp >= 0); });
+    if (!good.length) return { ok: false, reason: 'empty' };
+    pushUndo(`added ${good.length} medicines`);
+    let to = fresh ? makeCalc() : target(toId);
+    if (fresh) { state.calcs.push(to); state.active = to.id; }
+    good.forEach(e => {
+      const item = get(e.id);
+      const c = (e.calcId && calc(e.calcId)) || to;
+      const prev = c.lines.get(e.id);
+      const req = Math.min(MAX_QTY, (prev ? prev.req : 0) + e.req);
+      c.lines.delete(e.id);
+      c.lines.set(e.id, { item, req, packs: packsFor(item, req).packs, sp: item.isDynamic ? e.sp : 0, manual: false });
+      touch(c);
+      touchRecent(e.id);
+    });
+    persist();
+    emit({ type: 'add', calcId: to.id });
+    return { ok: true, count: good.length, calc: to };
+  };
+
   const mergeCalc = (fromId, toId) => {
     const from = calc(fromId), to = calc(toId);
     if (!from || !to || from === to) return { ok: false };
@@ -457,10 +523,10 @@ const Store = (() => {
 
   return {
     init, on, get, state, add, edit, remove, clear, resetPacks,
-    newCalc, switchTo, switchBy, renameCalc, recolor, duplicateCalc, deleteCalc, moveCalc, transferLine, mergeCalc,
+    newCalc, switchTo, switchBy, renameCalc, recolor, duplicateCalc, deleteCalc, moveCalc, transferLine, transferMany, removeMany, addMany, mergeCalc,
     calc, activeCalc, indexOf, byPosition, membership, importEntries, setPref, setRounding, setMinOne, roundingFor, packsFor,
-    undo, title, totalP, packsTotal, grandTotalP, lineCostP, lineSpare, lineShort, serializeLines, serializeCalc, serializeWorkspace,
+    undo, redo, title, totalP, packsTotal, grandTotalP, lineCostP, lineSpare, lineShort, serializeLines, serializeCalc, serializeWorkspace,
     hydrateEntries, persist, persistNow, load,
-    get db() { return db; }, get undoStack() { return undoStack; }, set undoStack(v) { undoStack = v; }, snapshot, restore
+    get db() { return db; }, get undoStack() { return undoStack; }, set undoStack(v) { undoStack = v; redoStack = []; }, get redoStack() { return redoStack; }, snapshot, restore
   };
 })();
