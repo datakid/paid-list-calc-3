@@ -2,6 +2,14 @@
 
 A medicine search and pricing calculator built for handling many calculations at once. Static site, no build step, no CDN calls. It also opens straight from disk.
 
+## Latest update to 6
+- **Numbers**: larger prices, costs and totals, thousands separated on screen, decimals set smaller. Copied text, CSV, JSON and print keep plain numbers.
+- **Live cost**: typing a quantity in a row turns its price into the cost and packs for that quantity.
+- **Add button** in the search bar once a medicine and quantity are ready. Enter still works.
+- **Phones**: every row has an add button that opens the quantity sheet.
+- **Lines** read as quantity = packs, with move and remove always visible.
+- **Offline**: a service worker keeps a saved copy of the app. It uses the network first and falls back to the copy when the network fails or takes over 4 seconds. Without worker support, from disk or inside a frame, the app runs as before.
+
 ## What's new in 6
 
 ### Layout
@@ -39,7 +47,9 @@ js/ui.js            icons, toasts, clipboard, popover, focus trap
 js/palette.js       command palette
 js/app.js           rendering, events, keyboard
 js/manage.js        multi-select, paste a list, totals by medicine, print, shortcuts
-js/selftest.js      151 tests
+js/selftest.js      155 tests
+js/offline.js       registers the service worker when available
+sw.js               saved copy for offline use; add new app files to its list and raise the cache number
 ```
 
 ## Entry points
@@ -51,6 +61,5 @@ Browser `localStorage`, same keys and schema version (4) as 5.5: `lx_workspace`,
 
 ## Not done yet
 - Drag and drop on touch (tap menus and multi-select are used instead)
-- Offline support with a service worker
 - Rounding overrides per medicine
 - Not published yet; no public URL

@@ -89,11 +89,12 @@
 <div class="finder-head">
 <div class="omnibar" id="omnibar">
 <svg class="ic omni-lead" id="omniLead"><use href="#i-search"/></svg>
-<input type="text" id="omniInput" class="omni-input" placeholder="Find a medicine, or type concor 5 x30" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Search medicines" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-autocomplete="list" aria-controls="resultsList">
-<label class="omni-price" id="omniPriceWrap" hidden><span>@</span><input type="number" inputmode="decimal" id="omniPriceInput" placeholder="Supply price" aria-label="Supply price" min="0"></label>
+<input type="text" id="omniInput" class="omni-input" placeholder="Find a medicine" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Search medicines" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-autocomplete="list" aria-controls="resultsList">
+<label class="omni-price" id="omniPriceWrap" hidden><span>@</span><input type="number" inputmode="decimal" id="omniPriceInput" placeholder="Price" aria-label="Supply price" min="0"></label>
 <button class="icon-btn" id="omniClear" data-action="clear-input" aria-label="Clear search" hidden><svg class="ic"><use href="#i-x"/></svg></button>
 <button class="omni-target" id="omniTarget" data-action="target-menu" aria-haspopup="true" aria-expanded="false" title="New items go here. End a command with #2 to pick another."></button>
 <button class="icon-btn" data-action="open-paste" title="Paste a list (Alt L)" aria-label="Paste a list of medicines"><svg class="ic"><use href="#i-paste"/></svg></button>
+<button class="omni-add" id="omniAdd" data-action="omni-add" hidden>Add</button>
 </div>
 <div class="hint" id="omniHint" aria-live="polite"></div>
 <div class="toolbar">
@@ -192,5 +193,6 @@
 <script src="js/app.js"></script>
 <script src="js/manage.js"></script>
 <script src="js/selftest.js"></script>
+<script src="js/offline.js"></script>
 </body>
 </html>

@@ -37,6 +37,7 @@ window.runSelfTest = () => {
     assert('round: float noise does not bump ceil', packInfo(0.3 * 30, 3, 'ceil').packs === 3);
     assert('round: default mode is nearest', DEFAULT_ROUND === 'round' && packInfo(1020, 300).packs === 3);
     assert('money: 11.5 → 1150 piastres', toPiastres(11.5) === 1150 && money(1150) === '11.50');
+    assert('amount: thousands are grouped on screen', amt(123456789).replace(/<[^>]+>/g, '') === '1,234,567.89' && amt(99900).replace(/<[^>]+>/g, '') === '999.00');
     assert('cost: supply share is 50% × packs', costOf(dyn, 2, 100) === 10000);
     assert('cost: fixed is packs × pack price', costOf(concor, 3) === 3 * concor.pP);
 
@@ -189,6 +190,7 @@ window.runSelfTest = () => {
     els.in.value = 'concor 5 x30'; App.armed = false; search();
     assert('omni: qty is ARMED_WITH_QTY', App.omniState === 'ARMED_WITH_QTY');
     assert('omni: target chip hidden with one calc', els.target.hidden);
+    assert('omni: Add button shows when a command is ready', !els.add.hidden);
     els.in.value = `${dyn.n} x2`; App.armed = false; search();
     assert('omni: share item without price NEEDS_PRICE', App.omniState === 'ARMED_NEEDS_PRICE');
     els.in.value = `${dyn.n} @450 x2`; App.armed = false; search();
@@ -254,6 +256,11 @@ window.runSelfTest = () => {
     assert('a11y: listbox/option/combobox', els.res.getAttribute('role') === 'listbox' && firstNode.getAttribute('role') === 'option' && els.in.getAttribute('role') === 'combobox');
     els.in.value = ''; search();
     assert('idle: empty query shows idle panel', !!els.res.querySelector('[data-idle]') && App.results.length === App.db.length);
+    const lq = $(`qin-${concor.id}`), lp = () => rowCache.get(concor.id).querySelector('.price').textContent;
+    lq.value = '60'; liveRow(concor.id);
+    assert('row: typed quantity shows its cost and packs', lp() === `${money(2 * concor.pP)}2 packs`);
+    lq.value = ''; liveRow(concor.id);
+    assert('row: clearing it returns the pack price', lp().startsWith(money(concor.pP)) && lp().includes('/ Tab'));
     els.in.value = 'zzznonexistentxyz'; search();
     assert('empty: no-match names query', els.res.textContent.includes('zzznonexistentxyz'));
     reset();

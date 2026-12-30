@@ -16,6 +16,7 @@ const els = {};
 const rowCache = new Map();
 const coarse = () => window.matchMedia('(hover: none), (pointer: coarse)').matches;
 const narrow = () => window.matchMedia('(max-width: 880px)').matches;
+const phone = () => window.matchMedia('(max-width: 640px)').matches;
 const VERSION = '6';
 
 const SORTS = {
@@ -58,7 +59,8 @@ const hueCls = (c) => `hue-${c.hue}`;
 const calcPos = (c) => Store.indexOf(c.id) + 1;
 const numBadge = (c, extra = '') => `<span class="num ${hueCls(c)}${extra}">${calcPos(c)}</span>`;
 const packNoun = (item) => item.bType === 'IU' ? item.u.toLowerCase() : 'pack';
-const packWord = (item, n) => `${fmtNum(n)} ${packNoun(item)}${n === 1 ? '' : 's'}`;
+const packLabel = (item, n) => `${packNoun(item)}${n === 1 ? '' : 's'}`;
+const packWord = (item, n) => `${fmtNum(n)} ${packLabel(item, n)}`;
 const fullMsg = () => Toast.show(`Maximum ${MAX_CALCS} calculations — merge or delete one first`, 'warn');
 
 const sortResults = (list) => {
@@ -106,7 +108,7 @@ const preview = (intent, target) => {
   const extra = spare > 0 ? ` · ${fmtNum(spare)} ${item.bType} spare` : short > 0 ? ` · ${fmtNum(short)} ${item.bType} short` : '';
   const c = intentCalc(intent);
   const dest = multi() || intent.calc != null ? ` → ${c.name}` : '';
-  return { text: `Add ${item.n} — ${fmtNum(req)} ${item.bType} → ${packWord(item, packs)}${extra} · ${money(costP)} EGP${dest}`, ok: true, key: '⏎', add: true };
+  return { html: `${esc(item.n)}, ${fmtNum(req)} ${esc(item.bType)}<span class="eq">=</span>${esc(packWord(item, packs))}<b class="h-cost">${amt(costP)} EGP</b>${esc((extra + dest).replace(/^ (· )?/, ''))}`, ok: true, key: '⏎', add: true };
 };
 
 const renderTarget = (intent) => {
@@ -127,11 +129,12 @@ const updateHint = () => {
   renderTarget(intent);
   els.hint.className = `hint${pv.ok ? ' ok' : ''}${!pv.ok && st !== 'IDLE' ? ' err' : ''}`;
   if (pv.idle) els.hint.innerHTML = `<span><b class="hint-cmd">concor 5 x30</b> adds 30 tablets${multi() ? ', <b class="hint-cmd">#2</b> at the end sends it to calc 2' : ', <b class="hint-cmd">x2p</b> adds 2 packs'}</span>`;
-  else if (pv.add) els.hint.innerHTML = `<kbd>⏎</kbd> <b>${esc(pv.text)}</b>`;
+  else if (pv.add) els.hint.innerHTML = `<kbd>⏎</kbd> ${pv.html}`;
   else if (pv.key) els.hint.innerHTML = `<kbd>${pv.key}</kbd> ${esc(pv.text)} <span class="hint-tail">${esc(pv.tail || '')}</span>`;
   else els.hint.textContent = pv.text;
   els.omnibar.classList.toggle('armed', st === 'ARMED_WITH_QTY' || st === 'ARMED_PENDING_QTY');
   els.omnibar.classList.toggle('needs-price', st === 'ARMED_NEEDS_PRICE');
+  els.add.hidden = !st.startsWith('ARMED');
   const showPrice = st === 'ARMED_NEEDS_PRICE';
   if (!showPrice && !els.priceWrap.hidden) { els.priceWrap.hidden = true; els.price.value = ''; }
   if (showPrice) els.priceWrap.hidden = false;
@@ -180,16 +183,31 @@ const memberHTML = (item) => {
 const memberSig = (item) => Store.membership(item.id).map(x => `${x.pos}${x.calc.hue}${x.line.packs}${x.active ? '*' : ''}`).join(',');
 
 const rowSig = (item) => `${App.tokens.join(' ')}|${addMode()}|${quickQty()}|${Store.state.calcs.length}|${memberSig(item)}`;
+const priceHTML = (item) => item.isDynamic
+  ? `${Math.round(item.ratio * 100)}%<small>of supply</small>`
+  : `${amt(item.pP)}${item.bQty === 1 ? '' : `<small>${esc(unitPriceLabel(item))}</small>`}`;
+// While a quantity is being typed, the row's price becomes the cost of that quantity.
+const liveRow = (id) => {
+  const el = rowCache.get(id), item = Store.get(id);
+  const box = el && item && el.querySelector('.price');
+  if (!box) return;
+  const val = (f) => { const i = el.querySelector(`[data-field="${f}"]`); return i ? parseFloat(i.value) : NaN; };
+  const qty = val('qty'), sp = item.isDynamic ? val('sp') : 0;
+  const live = qty > 0 && sp >= 0;
+  box.classList.toggle('live', live);
+  if (!live) { box.innerHTML = priceHTML(item); return; }
+  const { packs } = Store.packsFor(item, reqFrom(qty, 'default', item));
+  box.innerHTML = `${amt(costOf(item, packs, sp))}<small>${esc(packWord(item, packs))}</small>`;
+};
 const rowHTML = (item) => {
   const pm = addMode() === 'pack';
   const id = esc(item.id);
-  const each = item.isDynamic || item.bQty === 1 ? '' : ` at ${esc(unitPriceLabel(item))}`;
   return `${itemIcon(item)}
 <div class="row-main">
 <div class="row-title"><span class="nm" dir="auto">${highlight(item.n, App.tokens)}</span>${tierTag(item)}</div>
-<div class="row-sub"><span class="row-unit">${highlight(item.u, App.tokens)}${each}</span>${memberHTML(item)}</div>
+<div class="row-sub"><span class="row-unit">${highlight(item.u, App.tokens)}</span>${memberHTML(item)}</div>
 </div>
-<div class="price">${item.isDynamic ? `<small>${Math.round(item.ratio * 100)}% of supply</small>` : item.p.toFixed(2)}</div>
+<div class="price">${priceHTML(item)}</div>
 <div class="row-side" data-action="noop">
 <button class="icon-btn sm row-info" data-action="details" data-id="${id}" title="Details, web lookup and copy" aria-label="Details for ${esc(item.n)}">${icon('info')}</button>
 <div class="quick">
@@ -218,6 +236,7 @@ const paintRow = (el, item) => {
   const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : null;
   el.innerHTML = rowHTML(item);
   Object.entries(keep).forEach(([k, v]) => { const i = $(k); if (i) i.value = v; });
+  if (Object.keys(keep).length) liveRow(item.id);
   if (focused && $(focused)) $(focused).focus({ preventScroll: true });
   const l = Store.state.lines.get(item.id);
   const act = Store.activeCalc();
@@ -295,7 +314,7 @@ const refreshRows = () => {
   }
   const head = els.res.querySelector('[data-idle]');
   if (head) head.outerHTML = idleHTML();
-  App.results.forEach(item => { const el = rowCache.get(item.id); if (el) paintRow(el, item); });
+  App.results.forEach(item => { const el = rowCache.get(item.id); if (!el) return; paintRow(el, item); if (el.querySelector('.price.live')) liveRow(item.id); });
   applySelection(false);
 };
 
@@ -396,6 +415,8 @@ const commitIntent = (intent, target, opts = {}) => {
 const quickAdd = (id, btn) => {
   const item = Store.get(id);
   if (!item) return;
+  // Phone rows have no quantity box, so the button asks for one instead of guessing.
+  if (phone()) { openDetails(id); return; }
   const qIn = $(`qin-${id}`);
   const spIn = $(`qsp-${id}`);
   const raw = qIn && qIn.value.trim() !== '' ? parseFloat(qIn.value) : quickQty();
@@ -408,8 +429,19 @@ const quickAdd = (id, btn) => {
   const nq = $(`qin-${id}`), ns = $(`qsp-${id}`);
   if (nq) nq.value = '';
   if (ns) ns.value = '';
+  liveRow(id);
   if (!coarse()) { els.in.focus({ preventScroll: true }); els.in.select(); }
   addFeedback(r, item);
+};
+
+const omniAdd = () => {
+  const intent = parseCommand(els.in.value);
+  const opts = { useDefault: true };
+  if (App.omniState === 'ARMED_NEEDS_PRICE') {
+    opts.price = parseFloat(els.price.value);
+    if (!(opts.price >= 0)) { els.price.focus({ preventScroll: true }); return; }
+  }
+  commitIntent(intent, getTarget(intent), opts);
 };
 
 const copyItem = (id) => {
@@ -465,9 +497,9 @@ const lineNote = (l) => {
   const spare = Store.lineSpare(l), short = Store.lineShort(l);
   const bits = [it.isDynamic ? priceLabel(it) : `${it.p.toFixed(2)} per ${esc(it.bQty > 1 ? `${it.bQty} ${it.bType}` : packNoun(it))}`];
   if (l.manual) bits.push(`set by hand <button class="link" data-action="reset-packs" data-id="${esc(it.id)}" title="${esc(mode.verb)}">use automatic</button>`);
-  else if (l.req > 0 && !Number.isInteger(exact)) bits.push(`<span title="${esc(mode.verb)}">${mode.glyph} ${exact}</span>`);
-  if (spare > 0) bits.push(`${fmtNum(spare)} spare`);
-  if (short > 0) bits.push(`<span class="short">${fmtNum(short)} short</span>`);
+  else if (l.req > 0 && !Number.isInteger(exact)) bits.push(`<span title="${esc(mode.verb)}">${exact} exact</span>`);
+  if (spare > 0) bits.push(`${fmtNum(spare)} ${esc(it.bType)} spare`);
+  if (short > 0) bits.push(`<span class="short">${fmtNum(short)} ${esc(it.bType)} short</span>`);
   return bits.map(b => `<span>${b}</span>`).join('');
 };
 
@@ -477,10 +509,10 @@ const lineHTML = (l) => {
   return `<article class="line" id="line-${id}" data-id="${id}">
 <button class="line-pick" draggable="${coarse() ? 'false' : 'true'}" data-drag="line" data-action="pick-line" data-id="${id}" data-from="${esc(Store.state.active)}" aria-pressed="false" title="Click to select, drag to move" aria-label="Select ${esc(it.n)}">${icon(KIND_ICON[it.kind] || 'box')}<span class="tick">${icon('check', 'xs')}</span></button>
 <div class="line-name"><span class="nm" dir="auto">${esc(it.n)}</span>${tierTag(it)}</div>
-<div class="line-cost" id="lc-${id}">${money(Store.lineCostP(l))}</div>
+<div class="line-cost" id="lc-${id}">${amt(Store.lineCostP(l))}</div>
 <div class="line-ctrls">
 ${stepper('req', l.req, esc(it.bType), 'Quantity needed')}
-${stepper('pack', l.packs, `${esc(packNoun(it))}s`, 'Packs')}
+${stepper('pack', l.packs, esc(packLabel(it, l.packs)), 'Packs')}
 ${it.isDynamic ? stepper('sp', l.sp, 'supply price', 'Supply price') : ''}
 </div>
 <div class="line-tools">
@@ -497,15 +529,15 @@ const patchLine = (id, skipField) => {
   const it = l.item;
   const set = (f, v) => { const i = $(`ln-${f}-${id}`); if (i && f !== skipField) i.value = fmtNum(v); };
   set('req', l.req); set('pack', l.packs); if (it.isDynamic) set('sp', l.sp);
-  const c = $(`lc-${id}`); if (c) c.textContent = money(Store.lineCostP(l));
+  const c = $(`lc-${id}`); if (c) c.innerHTML = amt(Store.lineCostP(l));
   const s = $(`lsp-${id}`); if (s) s.innerHTML = lineNote(l);
-  const ps = $(`stp-pack-${id}`); if (ps) ps.classList.toggle('manual', !!l.manual);
+  const ps = $(`stp-pack-${id}`); if (ps) { ps.classList.toggle('manual', !!l.manual); ps.nextElementSibling.textContent = packLabel(it, l.packs); }
 };
 
 const tabHTML = (c, i) => {
   const on = c.id === Store.state.active;
   const n = c.lines.size;
-  return `<div class="tab-row ${hueCls(c)}${on ? ' on' : ''}" role="listitem" data-drop-cid="${esc(c.id)}"><button class="tab${on ? ' on' : ''}" id="tab-${esc(c.id)}"${on ? ' aria-current="true"' : ''} data-action="switch-calc" data-cid="${esc(c.id)}" data-drag="calc" draggable="${coarse() ? 'false' : 'true'}" title="${esc(c.name)}, ${plural(n, 'item')}, ${money(Store.totalP(c.lines))} EGP${i < 9 ? ` (Alt ${i + 1})` : ''}"><span class="num">${i + 1}</span><span class="tab-name" dir="auto">${esc(c.name)}</span><span class="tab-meta">${n ? money(Store.totalP(c.lines)) : 'empty'}</span></button><button class="icon-btn sm tab-more" data-action="shelf-menu" data-cid="${esc(c.id)}" aria-haspopup="true" aria-expanded="false" aria-label="Actions for ${esc(c.name)}">${icon('more')}</button></div>`;
+  return `<div class="tab-row ${hueCls(c)}${on ? ' on' : ''}" role="listitem" data-drop-cid="${esc(c.id)}"><button class="tab${on ? ' on' : ''}" id="tab-${esc(c.id)}"${on ? ' aria-current="true"' : ''} data-action="switch-calc" data-cid="${esc(c.id)}" data-drag="calc" draggable="${coarse() ? 'false' : 'true'}" title="${esc(c.name)}, ${plural(n, 'item')}, ${money(Store.totalP(c.lines))} EGP${i < 9 ? ` (Alt ${i + 1})` : ''}"><span class="num">${i + 1}</span><span class="tab-name" dir="auto">${esc(c.name)}</span><span class="tab-meta${n ? '' : ' nil'}">${n ? amt(Store.totalP(c.lines)) : 'empty'}</span></button><button class="icon-btn sm tab-more" data-action="shelf-menu" data-cid="${esc(c.id)}" aria-haspopup="true" aria-expanded="false" aria-label="Actions for ${esc(c.name)}">${icon('more')}</button></div>`;
 };
 const miniTabHTML = (c, i) => `<button class="mtab ${hueCls(c)}${c.id === Store.state.active ? ' on' : ''}" data-action="switch-calc" data-cid="${esc(c.id)}"${c.id === Store.state.active ? ' aria-current="true"' : ''}><span class="num">${i + 1}</span><span dir="auto">${esc(c.name)}</span></button>`;
 
@@ -532,7 +564,7 @@ const renderTotals = () => {
   const st = Store.state;
   const c = Store.activeCalc();
   const n = c.lines.size;
-  const tot = money(Store.totalP(c));
+  const tot = amt(Store.totalP(c));
   const packs = Store.packsTotal(c);
   els.trayTotal.innerHTML = `${tot} <small>EGP</small>`;
   els.traySub.textContent = n ? `${plural(n, 'item')}, ${plural(packs, 'pack')}` : 'No items yet';
@@ -540,13 +572,13 @@ const renderTotals = () => {
   $('redoBtn').disabled = !Store.redoStack.length;
   els.trayBarCount.textContent = n;
   els.trayBarLabel.textContent = c.name;
-  els.trayBarTotal.textContent = `${tot} EGP`;
+  els.trayBarTotal.innerHTML = `${tot} <small>EGP</small>`;
   const others = st.calcs.filter(x => x.id !== st.active);
   els.trayBarCalcs.innerHTML = multi() ? `<span class="num ${hueCls(c)}">${calcPos(c)}</span><span class="sr-only">and ${others.length} more</span>` : '';
   els.trayBar.classList.toggle('is-empty', !n && !multi());
   const g = Store.grandTotalP();
   els.grand.hidden = !multi();
-  els.grand.innerHTML = `<span>All ${st.calcs.length} together</span><b>${money(g)}</b>`;
+  els.grand.innerHTML = `<span>All ${st.calcs.length} together</span><b>${amt(g)}</b>`;
   els.dockCount.textContent = st.calcs.length;
   els.dockCount.hidden = !multi();
   document.querySelectorAll('#tray [data-needs-lines]').forEach(b => b.disabled = !n);
@@ -744,8 +776,8 @@ ${drag ? `<span class="col-grip" aria-hidden="true">${icon('drag', 'sm')}</span>
 <input class="col-name" data-cid="${esc(c.id)}" value="${esc(c.name)}" maxlength="60" aria-label="Name of calculation ${i + 1}" spellcheck="false">
 <button class="icon-btn sm" data-action="col-menu" data-cid="${esc(c.id)}" aria-haspopup="true" aria-expanded="false" aria-label="Actions for ${esc(c.name)}">${icon('more')}</button>
 </header>
-<div class="col-total"><b>${money(Store.totalP(c.lines))}</b> <small>EGP</small><span>${plural(lines.length, 'item')} · ${plural(Store.packsTotal(c.lines), 'pack')}</span></div>
-<div class="col-items">${lines.length ? lines.map(l => `<button class="col-item${hitOf(l) ? ' hit' : ''}" data-drag="line" draggable="${drag}" data-id="${esc(l.item.id)}" data-from="${esc(c.id)}" data-action="board-item-menu" aria-haspopup="true" aria-expanded="false" title="${drag ? 'Drag to another calculation, or click for options' : 'Tap to move or copy'}">${itemIcon(l.item)}<span class="ci-main"><span class="ci-name" dir="auto">${esc(l.item.n)} ${tierTag(l.item)}</span><span class="ci-sub">${fmtNum(l.req)} ${esc(l.item.bType)} → ${esc(packWord(l.item, l.packs))}${l.manual ? ' · manual' : ''}</span></span><span class="ci-cost">${money(Store.lineCostP(l))}</span></button>`).join('') : `<div class="col-empty">${drag ? 'Drop medicines here' : 'No medicines yet'}</div>`}</div>
+<div class="col-total"><b>${amt(Store.totalP(c.lines))}</b> <small>EGP</small><span>${plural(lines.length, 'item')} · ${plural(Store.packsTotal(c.lines), 'pack')}</span></div>
+<div class="col-items">${lines.length ? lines.map(l => `<button class="col-item${hitOf(l) ? ' hit' : ''}" data-drag="line" draggable="${drag}" data-id="${esc(l.item.id)}" data-from="${esc(c.id)}" data-action="board-item-menu" aria-haspopup="true" aria-expanded="false" title="${drag ? 'Drag to another calculation, or click for options' : 'Tap to move or copy'}">${itemIcon(l.item)}<span class="ci-main"><span class="ci-name" dir="auto">${esc(l.item.n)} ${tierTag(l.item)}</span><span class="ci-sub">${fmtNum(l.req)} ${esc(l.item.bType)} → ${esc(packWord(l.item, l.packs))}${l.manual ? ' · manual' : ''}</span></span><span class="ci-cost">${amt(Store.lineCostP(l))}</span></button>`).join('') : `<div class="col-empty">${drag ? 'Drop medicines here' : 'No medicines yet'}</div>`}</div>
 <footer class="col-foot">${on ? `<span class="col-current">${icon('check', 'sm')}Current</span>` : `<button class="btn" data-action="open-calc" data-cid="${esc(c.id)}">Open</button>`}</footer>
 </section>`;
   }).join('');
@@ -755,7 +787,7 @@ ${drag ? `<span class="col-grip" aria-hidden="true">${icon('drag', 'sm')}</span>
 const renderBoard = () => {
   const st = Store.state;
   const items = st.calcs.reduce((a, c) => a + c.lines.size, 0);
-  els.boardSub.innerHTML = `${plural(st.calcs.length, 'calculation')} · ${plural(items, 'line')} · <b>${money(Store.grandTotalP())} EGP</b>`;
+  els.boardSub.innerHTML = `${plural(st.calcs.length, 'calculation')} · ${plural(items, 'line')} · <b>${amt(Store.grandTotalP())} EGP</b>`;
   const med = App.boardView === 'med';
   els.boardHint.innerHTML = med ? 'Numbers are packs. Pick a calculation number to open it.' : coarse() ? 'Tap a medicine to move or copy it.' : 'Drag a medicine to move it, hold Alt to copy. Drag a header to reorder.';
   const sl = els.boardCols.scrollLeft;
@@ -956,7 +988,8 @@ const detailPreview = () => {
   const req = d.mode === 'pack' ? raw * item.bQty : raw;
   const { packs, spare, short } = Store.packsFor(item, req);
   const c = Store.calc(d.target) || Store.activeCalc();
-  out.innerHTML = `<b>${fmtNum(req)} ${esc(item.bType)} → ${esc(packWord(item, packs))} · ${money(costOf(item, packs, sp))} EGP</b>${spare > 0 ? ` · ${fmtNum(spare)} spare` : short > 0 ? ` · <span class="short">${fmtNum(short)} short</span>` : ''}${multi() ? ` · into ${esc(c.name)}` : ''}`;
+  const left = spare > 0 ? `<small>${fmtNum(spare)} ${esc(item.bType)} spare</small>` : short > 0 ? `<small class="short">${fmtNum(short)} ${esc(item.bType)} short</small>` : '';
+  out.innerHTML = `<span>${fmtNum(req)} ${esc(item.bType)} = <b>${esc(packWord(item, packs))}</b>${multi() ? `, ${esc(c.name)}` : ''}${left}</span><b class="res-cost">${amt(costOf(item, packs, sp))} <small>EGP</small></b>`;
 };
 const detailTargets = () => {
   const d = App.detail;
@@ -974,11 +1007,11 @@ const openDetails = (id) => {
   const sheet = $('detailSheet');
   const mode = ROUND_MODES[Store.roundingFor(item)];
   sheet.innerHTML = `<div class="sheet-head">${itemIcon(item)}<div style="min-width:0"><h2 class="sheet-title" id="detailTitle" dir="auto">${esc(item.n)}</h2><div class="sheet-tags">${tierTag(item)}<span class="tag src">${esc(item.u)}</span><span class="tag src">${esc(item.s)}</span><span class="tag">${esc(item.engineLabel)}</span>${m.map(x => `<span class="tag ok">${multi() ? `<span class="num ${hueCls(x.calc)}">${x.pos}</span>` : ''}${esc(multi() ? x.calc.name : 'In calculation')} · ${esc(packWord(item, x.line.packs))}</span>`).join('')}</div></div><button class="icon-btn" data-action="close-modal" aria-label="Close">${icon('x')}</button></div>
-<div class="price-grid">${item.isDynamic ? `<div class="price-cell wide"><span>Price</span><b class="price supply">${Math.round(item.ratio * 100)}% of supply price</b></div>` : `<div class="price-cell"><span>1 ${esc(packNoun(item))} · ${esc(String(item.bQty))} ${esc(item.bType)}</span><b class="price ${esc(item.engineId)}">${item.p.toFixed(2)} EGP</b></div><div class="price-cell"><span>1 ${esc(item.bType)}</span><b class="price ${esc(item.engineId)}">${money(Math.round(item.pP / item.bQty))} EGP</b></div>`}</div>
+<div class="price-grid">${item.isDynamic ? `<div class="price-cell wide"><span>Price</span><b class="price supply">${Math.round(item.ratio * 100)}% of supply price</b></div>` : `<div class="price-cell"><span>1 ${esc(packNoun(item))} · ${esc(String(item.bQty))} ${esc(item.bType)}</span><b class="price ${esc(item.engineId)}">${amt(item.pP)} <small>EGP</small></b></div><div class="price-cell"><span>1 ${esc(item.bType)}</span><b class="price ${esc(item.engineId)}">${amt(Math.round(item.pP / item.bQty))} <small>EGP</small></b></div>`}</div>
 <div class="sheet-sec-label">Add to ${multi() ? 'calculation' : esc(Store.title())}</div>
 ${multi() ? `<div class="target-pills" id="dTargets" role="radiogroup" aria-label="Target calculation"></div>` : ''}
 <div class="sheet-add">
-<div class="quick">${item.isDynamic ? `<input type="number" inputmode="decimal" class="sp" id="dSp" placeholder="Supply price" min="0" aria-label="Supply price"><span class="sep"></span>` : ''}<input type="number" inputmode="decimal" id="dQty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity"><button class="add-btn" data-action="detail-add" aria-label="Add">${icon('plus')}</button></div>
+<div class="quick">${item.isDynamic ? `<input type="number" inputmode="decimal" class="sp" id="dSp" placeholder="Supply price" min="0" aria-label="Supply price"><span class="sep"></span>` : ''}<input type="number" inputmode="decimal" id="dQty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity"><button class="add-btn" data-action="detail-add">Add</button></div>
 <div class="seg" role="radiogroup" aria-label="Quantity unit"><button class="seg-btn" data-action="detail-mode" data-id="unit" id="dmUnit" role="radio">${esc(item.bType)}</button><button class="seg-btn" data-action="detail-mode" data-id="pack" id="dmPack" role="radio">${esc(packNoun(item)[0].toUpperCase() + packNoun(item).slice(1))}s</button></div>
 </div>
 ${item.bQty > 1 ? `<div class="pack-picks" aria-label="Quick amounts">${[1, 2, 3, 6].map(n => `<button class="opt" data-action="detail-packs" data-value="${n}">${esc(packWord(item, n))}</button>`).join('')}</div>` : ''}
@@ -1041,6 +1074,7 @@ const ACTIONS = {
   arm: (t) => armById(t.dataset.id),
   try: (t) => tryExample(t.dataset.value),
   'clear-recent': () => { Store.state.recent = []; Store.persist(); search(); },
+  'omni-add': omniAdd,
   'quick-add': (t) => quickAdd(t.dataset.id, t),
   'copy-item': (t) => copyItem(t.dataset.id),
   details: (t) => openDetails(t.dataset.id),
@@ -1168,7 +1202,7 @@ const bind = () => {
     if (t.classList.contains('quick-in') || t.id === 'dQty' || t.id === 'dSp') {
       if (t.value.length > 7) t.value = t.value.slice(0, 7);
       if (parseFloat(t.value) > MAX_QTY) { t.value = MAX_QTY; Toast.show('Maximum amount is 999,999', 'warn'); }
-      if (t.id === 'dQty' || t.id === 'dSp') detailPreview();
+      if (t.id === 'dQty' || t.id === 'dSp') detailPreview(); else liveRow(t.dataset.id);
       return;
     }
     if (t.classList.contains('line-in')) {
@@ -1373,7 +1407,7 @@ const bootError = (err) => {
 
 const boot = async () => {
   Object.assign(els, {
-    in: $('omniInput'), omnibar: $('omnibar'), lead: $('omniLead'), clear: $('omniClear'), hint: $('omniHint'), target: $('omniTarget'),
+    in: $('omniInput'), omnibar: $('omnibar'), lead: $('omniLead'), clear: $('omniClear'), add: $('omniAdd'), hint: $('omniHint'), target: $('omniTarget'),
     price: $('omniPriceInput'), priceWrap: $('omniPriceWrap'), typeSeg: $('typeSeg'), chips: $('facetChips'),
     res: $('resultsList'), meta: $('resultsMeta'), trayTitle: $('trayTitle'), trayStatus: $('trayStatus'), dot: $('calcDot'),
     railTrack: $('railTrack'), lines: $('trayLines'), trayTotal: $('trayTotal'), traySub: $('traySub'), grand: $('grandRow'),

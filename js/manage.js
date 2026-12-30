@@ -23,7 +23,7 @@ const renderBulk = () => {
   if (!on) return;
   let sum = 0;
   picked.forEach(id => { sum += Store.lineCostP(st.lines.get(id)); });
-  bar.innerHTML = `<span class="bulk-count"><b>${picked.size} selected</b> ${money(sum)}</span>
+  bar.innerHTML = `<span class="bulk-count"><b>${picked.size} selected</b> ${amt(sum)}</span>
 ${picked.size < st.lines.size ? '<button class="btn" data-action="pick-all">All</button>' : ''}
 <button class="btn" data-action="bulk-menu" aria-haspopup="true" aria-expanded="false">Move</button>
 <button class="btn danger" data-action="bulk-remove">Remove</button>
@@ -128,7 +128,7 @@ const pasteReady = () => Paste.rows.filter(r => !r.skip).map(r => ({ r, c: paste
 
 const pasteCostHTML = (r) => {
   const c = pasteCost(r);
-  if (c) return `<b>${money(c.costP)}</b><small>${esc(packWord(c.item, c.packs))}</small>`;
+  if (c) return `<b>${amt(c.costP)}</b><small>${esc(packWord(c.item, c.packs))}</small>`;
   const item = r.id && Store.get(r.id);
   if (r.calc != null && !Store.byPosition(r.calc)) return `<small class="short">no calc #${r.calc}</small>`;
   return `<small class="short">${item && item.isDynamic && r.price == null ? 'needs price' : 'needs quantity'}</small>`;
@@ -148,7 +148,7 @@ ${item.isDynamic ? `<label class="pl-qty"><input type="number" inputmode="decima
 const paintPasteFoot = () => {
   const ready = pasteReady();
   const left = Paste.rows.filter(r => !r.skip).length - ready.length;
-  $('pasteSum').innerHTML = ready.length ? `<b>${money(ready.reduce((a, x) => a + x.c.costP, 0))} EGP</b>${left ? `<span class="short">${left} not ready</span>` : ''}` : '';
+  $('pasteSum').innerHTML = ready.length ? `<b>${amt(ready.reduce((a, x) => a + x.c.costP, 0))} EGP</b>${left ? `<span class="short">${left} not ready</span>` : ''}` : '';
   const b = $('pasteAdd');
   b.disabled = !ready.length;
   b.textContent = ready.length ? `Add ${plural(ready.length, 'medicine')}` : 'Add medicines';
@@ -215,8 +215,8 @@ const medTableHTML = () => {
   const rows = [...map.values()].filter(m => !q || m.item.hay.includes(q)).sort((a, b) => naturalCmp(a.item, b.item));
   if (!rows.length) return `<div class="board-none">${q ? `No medicine matches “${esc(els.boardFilter.value)}”` : 'Add medicines to a calculation to see totals here.'}</div>`;
   return `<table class="med-table"><thead><tr><th scope="col">Medicine</th>${calcs.map(c => `<th scope="col" class="r"><button class="num ${hueCls(c)}" data-action="open-calc" data-cid="${esc(c.id)}" title="Open ${esc(c.name)}" aria-label="Open ${esc(c.name)}">${calcPos(c)}</button></th>`).join('')}<th scope="col" class="r">Need</th><th scope="col" class="r">Packs</th><th scope="col" class="r">Cost</th></tr></thead>
-<tbody>${rows.map(m => `<tr><th scope="row" dir="auto">${esc(m.item.n)} ${tierTag(m.item)}</th>${calcs.map(c => { const l = m.at.get(c.id); return `<td class="r">${l ? l.packs : '<span class="nil">·</span>'}</td>`; }).join('')}<td class="r">${fmtNum(m.req)} ${esc(m.item.bType)}</td><td class="r"><b>${m.packs}</b></td><td class="r">${money(m.costP)}</td></tr>`).join('')}</tbody>
-<tfoot><tr><th scope="row" colspan="${calcs.length + 2}">${plural(rows.length, 'medicine')}</th><td class="r"><b>${rows.reduce((a, m) => a + m.packs, 0)}</b></td><td class="r"><b>${money(rows.reduce((a, m) => a + m.costP, 0))}</b></td></tr></tfoot></table>`;
+<tbody>${rows.map(m => `<tr><th scope="row" dir="auto">${esc(m.item.n)} ${tierTag(m.item)}</th>${calcs.map(c => { const l = m.at.get(c.id); return `<td class="r">${l ? l.packs : '<span class="nil">·</span>'}</td>`; }).join('')}<td class="r">${fmtNum(m.req)} ${esc(m.item.bType)}</td><td class="r"><b>${m.packs}</b></td><td class="r">${amt(m.costP)}</td></tr>`).join('')}</tbody>
+<tfoot><tr><th scope="row" colspan="${calcs.length + 2}">${plural(rows.length, 'medicine')}</th><td class="r"><b>${rows.reduce((a, m) => a + m.packs, 0)}</b></td><td class="r"><b>${amt(rows.reduce((a, m) => a + m.costP, 0))}</b></td></tr></tfoot></table>`;
 };
 
 /* ---------- Print ---------- */

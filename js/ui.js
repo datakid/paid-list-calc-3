@@ -1,6 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
 const icon = (name, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+// On-screen amounts only. Copies and exports keep the plain money() text so they paste cleanly into sheets.
+const amt = (p) => { const [whole, dec] = money(p).split('.'); return `<span class="amt">${whole.replace(/\B(?=(\d{3})+$)/g, ',')}<span class="dec">.${dec}</span></span>`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const isMac = /Mac|iPhone|iPod|iPad/.test(navigator.platform || navigator.userAgent || '');
 const MOD = isMac ? '⌘' : 'Ctrl';

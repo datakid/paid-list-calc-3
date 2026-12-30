@@ -112,7 +112,7 @@ const Palette = (() => {
     if (item.isDynamic && isNaN(sp)) { out.textContent = 'Enter the supply price'; return; }
     const req = addMode() === 'pack' ? q * item.bQty : q;
     const { packs, spare, short } = Store.packsFor(item, req);
-    out.innerHTML = `<b>${fmtNum(req)} ${esc(item.bType)} → ${esc(packWord(item, packs))} · ${money(costOf(item, packs, sp))} EGP</b>${spare > 0 ? ` · ${fmtNum(spare)} spare` : short > 0 ? ` · ${fmtNum(short)} short` : ''}`;
+    out.innerHTML = `<b>${fmtNum(req)} ${esc(item.bType)} = ${esc(packWord(item, packs))} · ${amt(costOf(item, packs, sp))} EGP</b>${spare > 0 ? ` · ${fmtNum(spare)} spare` : short > 0 ? ` · ${fmtNum(short)} short` : ''}`;
   };
 
   const paneAdd = (item, openAfter, intent, forced) => {
