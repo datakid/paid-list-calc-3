@@ -219,7 +219,7 @@ const memberHTML = (item) => {
 };
 const memberSig = (item) => Store.membership(item.id).map(x => `${x.pos}${x.calc.hue}${x.line.packs}${x.active ? '*' : ''}`).join(',');
 
-const rowSig = (item) => `${addMode()}|${quickQty()}|${multi()}|${memberSig(item)}`;
+const rowSig = (item) => { const mem = memberSig(item); return `${addMode()}|${quickQty()}|${mem ? multi() : ''}|${mem}`; };
 const priceHTML = (item) => item.isDynamic
   ? `${Math.round(item.ratio * 100)}%<small>of supply</small>`
   : `${amt(item.pP)}${item.bQty === 1 ? '' : `<small>${esc(unitPriceLabel(item))}</small>`}`;

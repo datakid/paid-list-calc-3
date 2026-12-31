@@ -1,6 +1,6 @@
 /* Network first, saved copy when the network fails or stalls. New files are picked up on the next online load. */
 const PREFIX = 'lx-shell-';
-const CACHE = `${PREFIX}3`;
+const CACHE = `${PREFIX}4`;
 const WAIT = 4000;
 const SHELL = [
   './', 'css/app.css', 'fonts/atkinson-next.woff2', 'images/lx-icon.jpg',

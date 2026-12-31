@@ -377,6 +377,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .hint-packs { display: inline-flex; gap: 5px; margin-left: 12px; } .hint-packs button { padding: 1px 9px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 14px; color: var(--fg-2); }
 .row { content-visibility: auto; contain-intrinsic-size: auto 66px; }
 @media (max-width: 640px) { .row { contain-intrinsic-size: auto 70px; } }
+.hint .h-cost { white-space: nowrap; }
+@media (max-width: 640px) { .omnibar:has(.omni-pick:not([hidden])) :is(#omniLead, #omniClear) { display: none; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, :root { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 @media print {
