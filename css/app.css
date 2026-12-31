@@ -27,7 +27,6 @@
   --r: 8px;
   --r-lg: 14px;
   --ease: cubic-bezier(.2, 0, 0, 1);
-  transition: --hh .4s var(--ease);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -376,6 +375,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .omni-pick[hidden] { display: none; } .omni-pick > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hint:has(.hint-packs) { white-space: normal; }
 .hint-packs { display: inline-flex; gap: 5px; margin-left: 12px; } .hint-packs button { padding: 1px 9px; border: 1px solid var(--line-2); border-radius: var(--r); font-size: 14px; color: var(--fg-2); }
+.row { content-visibility: auto; contain-intrinsic-size: auto 66px; }
+@media (max-width: 640px) { .row { contain-intrinsic-size: auto 70px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, :root { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 @media print {

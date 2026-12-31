@@ -10,3 +10,5 @@
     document.documentElement.setAttribute('data-theme-mode', 'system');
   }
 })();
+
+if (location.protocol.startsWith('http')) document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'preload', href: 'fonts/atkinson-next.woff2', as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' }));

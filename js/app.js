@@ -219,7 +219,7 @@ const memberHTML = (item) => {
 };
 const memberSig = (item) => Store.membership(item.id).map(x => `${x.pos}${x.calc.hue}${x.line.packs}${x.active ? '*' : ''}`).join(',');
 
-const rowSig = (item) => `${App.tokens.join(' ')}|${addMode()}|${quickQty()}|${Store.state.calcs.length}|${memberSig(item)}`;
+const rowSig = (item) => `${addMode()}|${quickQty()}|${multi()}|${memberSig(item)}`;
 const priceHTML = (item) => item.isDynamic
   ? `${Math.round(item.ratio * 100)}%<small>of supply</small>`
   : `${amt(item.pP)}${item.bQty === 1 ? '' : `<small>${esc(unitPriceLabel(item))}</small>`}`;
@@ -265,8 +265,16 @@ const buildRow = (item) => {
   return el;
 };
 const paintRow = (el, item) => {
-  const sig = rowSig(item);
-  if (el._sig === sig) return;
+  const sig = rowSig(item), words = App.tokens.join(' ');
+  if (el._sig === sig) {
+    if (el._words !== words) {
+      el.querySelector('.nm').innerHTML = highlight(item.n, App.tokens);
+      el.querySelector('.row-unit').innerHTML = highlight(item.u, App.tokens);
+      el._words = words;
+    }
+    return;
+  }
+  el._words = words;
   const keep = {};
   el.querySelectorAll('input').forEach(i => { if (i.value) keep[i.id] = i.value; });
   const focused = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : null;
@@ -1466,7 +1474,7 @@ const boot = async () => {
   renderTray();
   if (boot && boot.migrated && Store.state.calcs.length > 1) setTimeout(() => Toast.show(`Welcome to ${VERSION} — your orders are now ${Store.state.calcs.length} calculations`, 'ok', 'check'), 900);
   if (!coarse()) els.in.focus({ preventScroll: true });
-  if ((new URLSearchParams(location.search).get('selftest') === '1' || document.documentElement.dataset.selftest === '1') && window.runSelfTest) window.runSelfTest();
+  if ((new URLSearchParams(location.search).get('selftest') === '1' || document.documentElement.dataset.selftest === '1') ) { const s = document.createElement('script'); s.src = 'js/selftest.js'; s.onload = () => window.runSelfTest(); document.body.appendChild(s); }
 };
 
 (function bridge() {
