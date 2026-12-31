@@ -104,7 +104,7 @@ const Palette = (() => {
 
   const medPreview = (item) => {
     const qEl = $('paneQty'), sEl = $('paneSp');
-    const q = qEl && qEl.value.trim() !== '' ? parseFloat(qEl.value) : quickQty();
+    const q = qEl && qEl.value.trim() !== '' ? parseFloat(qEl.value) : defQty(item);
     const sp = sEl ? parseFloat(sEl.value) : 0;
     const out = $('panePreview');
     if (!out) return;
@@ -117,7 +117,7 @@ const Palette = (() => {
 
   const paneAdd = (item, openAfter, intent, forced) => {
     const qEl = $('paneQty'), sEl = $('paneSp');
-    const q = qEl && qEl.value.trim() !== '' ? parseFloat(qEl.value) : quickQty();
+    const q = qEl && qEl.value.trim() !== '' ? parseFloat(qEl.value) : defQty(item);
     const req = addMode() === 'pack' ? q * item.bQty : q;
     const sp = item.isDynamic ? (sEl && sEl.value.trim() !== '' ? parseFloat(sEl.value) : NaN) : 0;
     const dest = forced || (intent && intent.calc != null ? (Store.byPosition(intent.calc) || {}).id : undefined);
@@ -151,7 +151,7 @@ const Palette = (() => {
       const q = it.intent.qty != null ? it.intent.qty : '';
       const p = it.intent.price != null ? it.intent.price : '';
       fields = `${item.isDynamic ? `<div class="pane-field"><label for="paneSp" style="color:var(--accent)">Supply price</label><input type="number" inputmode="decimal" id="paneSp" class="pane-input pnav" data-nav="${nav++}" value="${esc(String(p))}" placeholder="0" min="0" style="color:var(--accent)"></div>` : ''}
-<div class="pane-field"><label for="paneQty">Quantity · ${addMode() === 'pack' ? 'packs' : esc(item.bType)}</label><input type="number" inputmode="decimal" id="paneQty" class="pane-input pnav" data-nav="${nav++}" value="${esc(String(q))}" placeholder="${esc(String(quickQty()))}" min="0"></div>
+<div class="pane-field"><label for="paneQty">Quantity · ${addMode() === 'pack' ? 'packs' : esc(item.bType)}</label><input type="number" inputmode="decimal" id="paneQty" class="pane-input pnav" data-nav="${nav++}" value="${esc(String(q))}" placeholder="${esc(String(defQty(item)))}" min="0"></div>
 <div class="pane-preview" id="panePreview"></div>`;
     }
     E.pane.innerHTML = `${head}${fields}<div class="pane-actions">${it.actions.map((a, i) => `<div class="pane-action pnav${i === 0 ? ' first' : ''}" tabindex="0" role="button" data-nav="${nav + i}" data-aidx="${i}">${icon(a.icon)}<span class="grow">${esc(a.label)}</span>${a.active ? icon('check', 'chk') : ''}${a.shortcut ? `<kbd>${esc(a.shortcut)}</kbd>` : ''}</div>`).join('')}</div>`;

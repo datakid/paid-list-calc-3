@@ -73,14 +73,44 @@ const sortResults = (list) => {
   return list;
 };
 
+const defQty = (item, pack = addMode() === 'pack') => quickQty() * (pack ? 1 : item.bQty);
+const readIntent = () => {
+  const raw = els.in.value;
+  const picked = App.armed && Store.get(App.armedId);
+  if (picked) {
+    const i = parseCommand('_ ' + normalizeDigits(raw).replace(/(?<![@#x*×]\s*)(?<![\d.,])(\d+(?:[.,]\d+)?)(?=\s*[up]?\s*(?:$|[@#]))/i, 'x$1'));
+    i.query = picked.n;
+    return i;
+  }
+  const i = parseCommand(raw);
+  const m = i.qty == null && i.query.match(/^(.*\S)\s+(\d+(?:[.,]\d+)?)$/);
+  if (m) {
+    const full = normalizeText(i.query), name = normalizeText(m[1]), n = parseFloat(m[2].replace(',', '.'));
+    if (n > 0 && !App.db.some(x => x.nameN.startsWith(full)) && App.db.some(x => x.nameN === name)) Object.assign(i, { query: m[1], qty: n, unit: 'default' });
+  }
+  return i;
+};
+const unpick = () => {
+  els.in.value = App.pickQuery || '';
+  App.armed = false;
+  App.armedId = null;
+  search();
+  els.in.focus({ preventScroll: true });
+};
+const pickPacks = (n) => {
+  const i = readIntent();
+  els.in.value = `${n}p${i.price != null ? ` @${i.price}` : ''}${i.calc != null ? ` #${i.calc}` : ''}`;
+  updateHint();
+  els.in.focus({ preventScroll: true });
+};
 const resolveTarget = (intent) => {
   if (!intent.query) return null;
   const r = searchCatalog(App.db, intent.query, App.view.facets);
   return r.length ? { item: r[0] } : null;
 };
 const getTarget = (intent) => {
-  if (App.sel >= 0 && App.results[App.sel]) return { item: App.results[App.sel] };
   if (App.armed && App.armedId && Store.get(App.armedId)) return { item: Store.get(App.armedId) };
+  if (App.sel >= 0 && App.results[App.sel]) return { item: App.results[App.sel] };
   return resolveTarget(intent);
 };
 const intentCalc = (intent) => intent.calc != null ? Store.byPosition(intent.calc) : Store.activeCalc();
@@ -100,15 +130,14 @@ const preview = (intent, target) => {
   if (!target) return { text: `No match for "${intent.query}"`, ok: false };
   const item = target.item;
   if (item.isDynamic && intent.price == null && (intent.qty != null || App.armed)) return { text: `${item.n} needs a supply price — type @450 or press Tab`, ok: false };
-  if (intent.qty == null && !App.armed) return { text: `${item.n} · ${item.u} · ${priceLabel(item)}`, ok: true, key: '⏎', tail: 'to pick · Tab completes' };
-  const qty = intent.qty != null ? intent.qty : quickQty();
-  const req = reqFrom(qty, intent.unit || 'default', item);
+  if (intent.qty == null && !App.armed) return { text: `${item.n}${item.t ? ' ' + item.t : ''} · ${item.u} · ${priceLabel(item)}`, ok: true, key: '⏎', tail: 'to pick · Tab completes' };
+  const req = intent.qty != null ? reqFrom(intent.qty, intent.unit || 'default', item) : defQty(item, false);
   const { packs, spare, short } = Store.packsFor(item, req);
   const costP = costOf(item, packs, intent.price || 0);
   const extra = spare > 0 ? ` · ${fmtNum(spare)} ${item.bType} spare` : short > 0 ? ` · ${fmtNum(short)} ${item.bType} short` : '';
   const c = intentCalc(intent);
   const dest = multi() || intent.calc != null ? ` → ${c.name}` : '';
-  return { html: `${esc(item.n)}, ${fmtNum(req)} ${esc(item.bType)}<span class="eq">=</span>${esc(packWord(item, packs))}<b class="h-cost">${amt(costP)} EGP</b>${esc((extra + dest).replace(/^ (· )?/, ''))}`, ok: true, key: '⏎', add: true };
+  return { html: `${esc(item.n)}${item.t ? ' <bdi>' + esc(item.t) + '</bdi>' : ''}, ${fmtNum(req)} ${esc(item.bType)}<span class="eq">=</span>${esc(packWord(item, packs))}<b class="h-cost">${amt(costP)} EGP</b>${esc((extra + dest).replace(/^ (· )?/, ''))}`, ok: true, key: '⏎', add: true };
 };
 
 const renderTarget = (intent) => {
@@ -121,7 +150,7 @@ const renderTarget = (intent) => {
 };
 
 const updateHint = () => {
-  const intent = parseCommand(els.in.value);
+  const intent = readIntent();
   const target = getTarget(intent);
   App.omniState = computeState(intent, target);
   const pv = preview(intent, target);
@@ -130,8 +159,16 @@ const updateHint = () => {
   els.hint.className = `hint${pv.ok ? ' ok' : ''}${!pv.ok && st !== 'IDLE' ? ' err' : ''}`;
   if (pv.idle) els.hint.innerHTML = `<span><b class="hint-cmd">concor 5 x30</b> adds 30 tablets${multi() ? ', <b class="hint-cmd">#2</b> at the end sends it to calc 2' : ', <b class="hint-cmd">x2p</b> adds 2 packs'}</span>`;
   else if (pv.add) els.hint.innerHTML = `<kbd>⏎</kbd> ${pv.html}`;
+  else if (pv.key && coarse()) els.hint.textContent = 'Tap a medicine to add it';
   else if (pv.key) els.hint.innerHTML = `<kbd>${pv.key}</kbd> ${esc(pv.text)} <span class="hint-tail">${esc(pv.tail || '')}</span>`;
   else els.hint.textContent = pv.text;
+  const picked = App.armed ? Store.get(App.armedId) : null;
+  const chip = $('omniPick');
+  chip.hidden = !picked;
+  chip.innerHTML = picked ? `<span dir="auto">${esc(picked.n)}</span>${tierTag(picked)}${icon('x', 'xs')}` : '';
+  els.in.placeholder = picked ? `${fmtNum(defQty(picked))} ${addMode() === 'pack' ? 'packs' : picked.bType}` : 'Find a medicine';
+  els.clear.hidden = !picked && !els.in.value;
+  if (picked) els.hint.insertAdjacentHTML('beforeend', `<span class="hint-packs">${[1, 2, 3].map(n => `<button data-action="pick-packs" data-value="${n}">${esc(packWord(picked, n))}</button>`).join('')}</span>`);
   els.omnibar.classList.toggle('armed', st === 'ARMED_WITH_QTY' || st === 'ARMED_PENDING_QTY');
   els.omnibar.classList.toggle('needs-price', st === 'ARMED_NEEDS_PRICE');
   els.add.hidden = !st.startsWith('ARMED');
@@ -186,7 +223,6 @@ const rowSig = (item) => `${App.tokens.join(' ')}|${addMode()}|${quickQty()}|${S
 const priceHTML = (item) => item.isDynamic
   ? `${Math.round(item.ratio * 100)}%<small>of supply</small>`
   : `${amt(item.pP)}${item.bQty === 1 ? '' : `<small>${esc(unitPriceLabel(item))}</small>`}`;
-// While a quantity is being typed, the row's price becomes the cost of that quantity.
 const liveRow = (id) => {
   const el = rowCache.get(id), item = Store.get(id);
   const box = el && item && el.querySelector('.price');
@@ -212,7 +248,7 @@ const rowHTML = (item) => {
 <button class="icon-btn sm row-info" data-action="details" data-id="${id}" title="Details, web lookup and copy" aria-label="Details for ${esc(item.n)}">${icon('info')}</button>
 <div class="quick">
 ${item.isDynamic ? `<input type="number" inputmode="decimal" class="quick-in sp" id="qsp-${id}" data-id="${id}" data-field="sp" placeholder="Price" min="0" aria-label="Supply price for ${esc(item.n)}"><span class="sep"></span>` : ''}
-<input type="number" inputmode="decimal" class="quick-in" id="qin-${id}" data-id="${id}" data-field="qty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity for ${esc(item.n)}">
+<input type="number" inputmode="decimal" class="quick-in" id="qin-${id}" data-id="${id}" data-field="qty" placeholder="${esc(String(defQty(item)))}" min="0" max="${MAX_QTY}" aria-label="Quantity for ${esc(item.n)}">
 <span class="unit">${pm ? 'Packs' : esc(item.bType)}</span>
 <button class="add-btn" data-action="quick-add" data-id="${id}" aria-label="Add ${esc(item.n)} to ${esc(Store.title())}">${icon('plus')}</button>
 </div>
@@ -284,10 +320,10 @@ const updateMeta = (query, isIdle) => {
   els.meta.innerHTML = `<span>${plural(n, 'result')}</span>${n ? '<span>EGP per pack</span>' : ''}`;
 };
 
-const search = () => {
-  Popover.close();
-  const intent = parseCommand(els.in.value);
-  const query = intent.query;
+const search = (keepMenu) => {
+  if (!keepMenu) Popover.close();
+  const intent = readIntent();
+  const query = App.armed ? App.pickQuery || '' : intent.query;
   const f = App.view.facets;
   const isIdle = !query && FACETS.every(x => f[x.key] === 'all');
   App.tokens = queryTokens(query);
@@ -299,10 +335,10 @@ const search = () => {
   renderChips();
   paintResults(query, isIdle);
   updateMeta(query, isIdle);
-  App.sel = -1;
+  App.sel = query && App.results.length ? 0 : -1;
   if (App.armed && App.armedId) {
     const i = App.results.findIndex(r => r.id === App.armedId);
-    if (i >= 0) App.sel = i;
+    App.sel = i;
   }
   applySelection(false);
 };
@@ -335,20 +371,23 @@ const moveSel = (d) => {
   if (App.sel === -1) App.sel = d > 0 ? 0 : n - 1;
   else if (Math.abs(d) > 1) App.sel = Math.max(0, Math.min(n - 1, App.sel + d));
   else App.sel = ((App.sel + d) % n + n) % n;
-  if (App.armed && App.results[App.sel] && App.results[App.sel].id !== App.armedId) { App.armed = false; App.armedId = null; }
+  if (App.armed && App.results[App.sel]) App.armedId = App.results[App.sel].id;
   applySelection();
 };
 const selectFirst = () => { if (App.results.length) { App.sel = 0; applySelection(); } };
 const selectLast = () => { if (App.results.length) { App.sel = App.results.length - 1; applySelection(); } };
 
 const armItem = (item) => {
-  const intent = parseCommand(els.in.value);
-  els.in.value = intent.calc != null ? `${item.n} #${intent.calc}` : item.n;
+  const i = readIntent();
+  if (!App.armed) App.pickQuery = i.query;
   App.armed = true;
   App.armedId = item.id;
-  search();
+  const qty = i.qty != null ? `${i.qty}${i.unit === 'pack' ? 'p' : i.unit === 'unit' ? 'u' : ''}` : '';
+  els.in.value = [qty, i.price != null ? `@${i.price}` : '', i.calc != null ? `#${i.calc}` : ''].filter(Boolean).join(' ');
+  search(true);
+  Popover.close();
   els.in.focus({ preventScroll: true });
-  const end = intent.calc != null ? item.n.length : els.in.value.length;
+  const end = qty ? els.in.value.length : 0;
   els.in.setSelectionRange(end, end);
 };
 const armById = (id) => {
@@ -363,7 +402,6 @@ const addFeedback = (r, item, opts = {}) => {
   const extra = r.spare > 0 ? ` · ${fmtNum(r.spare)} ${item.bType} spare` : r.short > 0 ? ` · ${fmtNum(r.short)} ${item.bType} short` : '';
   const dest = multi() ? ` → ${r.calc.name}` : '';
   const msg = `Added ${packWord(item, r.packs)} of ${item.n}${extra}${dest}`;
-  // The line lights up in view on desktop, so a toast is only needed when it landed somewhere else.
   if (narrow() || r.calc.id !== Store.state.active) Toast.show(msg, 'ok', 'check');
   else $('announce').textContent = msg;
   App.turns = (App.turns || 0) + 1;
@@ -387,15 +425,15 @@ const failFeedback = (r, focusEl) => {
 const commitIntent = (intent, target, opts = {}) => {
   if (!target) return false;
   const item = target.item;
-  const qty = intent.qty != null ? intent.qty : (opts.useDefault ? quickQty() : null);
-  if (qty == null || qty <= 0) return false;
+  const qty = intent.qty;
+  if (qty == null ? !opts.useDefault : qty <= 0) return false;
   let calcId;
   if (intent.calc != null) {
     const c = Store.byPosition(intent.calc);
     if (!c) { Toast.show(`There is no calculation #${intent.calc}`, 'warn'); return false; }
     calcId = c.id;
   }
-  const req = Math.min(MAX_QTY, reqFrom(qty, intent.unit || 'default', item));
+  const req = Math.min(MAX_QTY, qty == null ? defQty(item, false) : reqFrom(qty, intent.unit || 'default', item));
   const sp = opts.price != null ? opts.price : (intent.price != null ? intent.price : NaN);
   const r = Store.add(item.id, req, item.isDynamic ? sp : 0, true, calcId);
   if (!r.ok) { failFeedback(r); return false; }
@@ -415,11 +453,10 @@ const commitIntent = (intent, target, opts = {}) => {
 const quickAdd = (id, btn) => {
   const item = Store.get(id);
   if (!item) return;
-  // Phone rows have no quantity box, so the button asks for one instead of guessing.
   if (phone()) { openDetails(id); return; }
   const qIn = $(`qin-${id}`);
   const spIn = $(`qsp-${id}`);
-  const raw = qIn && qIn.value.trim() !== '' ? parseFloat(qIn.value) : quickQty();
+  const raw = qIn && qIn.value.trim() !== '' ? parseFloat(qIn.value) : defQty(item);
   const req = addMode() === 'pack' ? raw * item.bQty : raw;
   const sp = item.isDynamic ? (spIn && spIn.value.trim() !== '' ? parseFloat(spIn.value) : NaN) : 0;
   const r = Store.add(id, req, sp, true);
@@ -435,7 +472,7 @@ const quickAdd = (id, btn) => {
 };
 
 const omniAdd = () => {
-  const intent = parseCommand(els.in.value);
+  const intent = readIntent();
   const opts = { useDefault: true };
   if (App.omniState === 'ARMED_NEEDS_PRICE') {
     opts.price = parseFloat(els.price.value);
@@ -452,7 +489,7 @@ const copyItem = (id) => {
 };
 
 const filterHTML = () => {
-  const query = parseCommand(els.in.value).query;
+  const query = readIntent().query;
   const opt = (on, attrs, label, count, key) => `<button class="opt${on ? ' on' : ''}${count === 0 ? ' dim' : ''}" ${attrs} data-fkey="${esc(key)}" role="menuitemradio" aria-checked="${on}"><span dir="auto">${esc(label)}</span>${count == null ? '' : `<span class="cnt">${count}</span>`}</button>`;
   const sections = FACETS.filter(d => d.key !== 'type').map(d => {
     const counts = facetCounts(App.db, query, App.view.facets, d.key);
@@ -463,10 +500,11 @@ const filterHTML = () => {
   return `<div class="menu-label">Sort</div><div class="opts">${Object.entries(SORTS).map(([k, s]) => opt(App.view.sort === k, `data-action="pick-sort" data-value="${k}"`, s.label, null, `sort:${k}`)).join('')}</div>${sections.join('')}`;
 };
 const filterMenu = () => Popover.open('filter', $('filterBtn'), filterHTML(), 340);
-// Filters stay open so several can be combined in one visit.
 const refilter = (fkey) => {
-  search();
-  filterMenu();
+  search(true);
+  const p = $('popover'), top = p.scrollTop;
+  p.innerHTML = filterHTML();
+  p.scrollTop = top;
   const b = $('popover').querySelector(`[data-fkey="${CSS.escape(fkey)}"]`);
   if (b) b.focus({ preventScroll: true });
 };
@@ -980,7 +1018,7 @@ const detailPreview = () => {
   if (!d) return;
   const item = Store.get(d.id);
   const qIn = $('dQty'), spIn = $('dSp');
-  const raw = qIn.value.trim() === '' ? quickQty() : parseFloat(qIn.value);
+  const raw = qIn.value.trim() === '' ? defQty(item, d.mode === 'pack') : parseFloat(qIn.value);
   const sp = spIn ? parseFloat(spIn.value) : 0;
   const out = $('dPreview');
   if (!(raw > 0)) { out.textContent = 'Enter a quantity above 0'; return; }
@@ -1011,7 +1049,7 @@ const openDetails = (id) => {
 <div class="sheet-sec-label">Add to ${multi() ? 'calculation' : esc(Store.title())}</div>
 ${multi() ? `<div class="target-pills" id="dTargets" role="radiogroup" aria-label="Target calculation"></div>` : ''}
 <div class="sheet-add">
-<div class="quick">${item.isDynamic ? `<input type="number" inputmode="decimal" class="sp" id="dSp" placeholder="Supply price" min="0" aria-label="Supply price"><span class="sep"></span>` : ''}<input type="number" inputmode="decimal" id="dQty" placeholder="${esc(String(quickQty()))}" min="0" max="${MAX_QTY}" aria-label="Quantity"><button class="add-btn" data-action="detail-add">Add</button></div>
+<div class="quick">${item.isDynamic ? `<input type="number" inputmode="decimal" class="sp" id="dSp" placeholder="Supply price" min="0" aria-label="Supply price"><span class="sep"></span>` : ''}<input type="number" inputmode="decimal" id="dQty" placeholder="${esc(String(defQty(item)))}" min="0" max="${MAX_QTY}" aria-label="Quantity"><button class="add-btn" data-action="detail-add">Add</button></div>
 <div class="seg" role="radiogroup" aria-label="Quantity unit"><button class="seg-btn" data-action="detail-mode" data-id="unit" id="dmUnit" role="radio">${esc(item.bType)}</button><button class="seg-btn" data-action="detail-mode" data-id="pack" id="dmPack" role="radio">${esc(packNoun(item)[0].toUpperCase() + packNoun(item).slice(1))}s</button></div>
 </div>
 ${item.bQty > 1 ? `<div class="pack-picks" aria-label="Quick amounts">${[1, 2, 3, 6].map(n => `<button class="opt" data-action="detail-packs" data-value="${n}">${esc(packWord(item, n))}</button>`).join('')}</div>` : ''}
@@ -1025,7 +1063,6 @@ ${item.bQty > 1 ? `<div class="sheet-note">${icon('calc', 'sm')}<span>Rounding: 
   $('detailModal').classList.add('open');
   $('detailModal').setAttribute('aria-hidden', 'false');
   FocusTrap.set(sheet);
-  // Phones only raise the number pad when focus happens inside the tap itself.
   if (coarse()) { (item.isDynamic ? $('dSp') : $('dQty')).focus({ preventScroll: true }); return; }
   setTimeout(() => { const f = item.isDynamic ? $('dSp') : $('dQty'); if (f && !coarse()) f.focus({ preventScroll: true }); else sheet.focus({ preventScroll: true }); }, 80);
 };
@@ -1034,7 +1071,7 @@ const detailAdd = () => {
   const d = App.detail;
   const item = Store.get(d.id);
   const qIn = $('dQty'), spIn = $('dSp');
-  const raw = qIn.value.trim() === '' ? quickQty() : parseFloat(qIn.value);
+  const raw = qIn.value.trim() === '' ? defQty(item, d.mode === 'pack') : parseFloat(qIn.value);
   const req = d.mode === 'pack' ? raw * item.bQty : raw;
   const sp = item.isDynamic ? (spIn.value.trim() === '' ? NaN : parseFloat(spIn.value)) : 0;
   const r = Store.add(item.id, req, sp, true, d.target);
@@ -1075,6 +1112,8 @@ const ACTIONS = {
   try: (t) => tryExample(t.dataset.value),
   'clear-recent': () => { Store.state.recent = []; Store.persist(); search(); },
   'omni-add': omniAdd,
+  unpick,
+  'pick-packs': (t) => pickPacks(t.dataset.value),
   'quick-add': (t) => quickAdd(t.dataset.id, t),
   'copy-item': (t) => copyItem(t.dataset.id),
   details: (t) => openDetails(t.dataset.id),
@@ -1242,23 +1281,20 @@ const bind = () => {
     }
   });
 
-  els.in.addEventListener('input', () => { App.armed = false; App.armedId = null; search(); });
+  els.in.addEventListener('input', () => { if (App.armed) updateHint(); else search(); });
   els.in.addEventListener('keydown', omniKeydown);
   els.price.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       const p = parseFloat(els.price.value);
       if (isNaN(p) || p < 0) { Toast.show('Enter a valid supply price', 'warn'); return; }
-      const intent = parseCommand(els.in.value);
+      const intent = readIntent();
       commitIntent(intent, getTarget(intent), { price: p, useDefault: true, keep: e.shiftKey ? els.in.value : null, openTray: e.ctrlKey || e.metaKey });
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       els.price.value = '';
-      App.armed = false; App.armedId = null;
-      els.in.value = parseCommand(els.in.value).query;
-      search();
-      els.in.focus({ preventScroll: true });
+      unpick();
     }
   });
 
@@ -1301,7 +1337,7 @@ const bind = () => {
     e.target.value = '';
   });
 
-  els.res.addEventListener('scroll', () => Popover.close(), { passive: true });
+  els.res.addEventListener('scroll', () => { if (Popover.owner !== 'filter') Popover.close(); }, { passive: true });
   els.lines.addEventListener('scroll', () => Popover.close(), { passive: true });
   els.boardCols.addEventListener('scroll', () => Popover.close(), { passive: true, capture: true });
   els.railTrack.addEventListener('scroll', () => Popover.close(), { passive: true });
@@ -1326,14 +1362,13 @@ const bind = () => {
 const omniKeydown = (e) => {
   const st = App.omniState;
   if (e.altKey) return;
+  if (App.armed && (e.key === 'Escape' || (e.key === 'Backspace' && !els.in.value))) { e.preventDefault(); e.stopPropagation(); unpick(); return; }
   if (e.key === 'ArrowDown') { e.preventDefault(); moveSel(1); return; }
   if (e.key === 'ArrowUp') { e.preventDefault(); moveSel(-1); return; }
   if (e.key === 'PageDown') { e.preventDefault(); moveSel(10); return; }
   if (e.key === 'PageUp') { e.preventDefault(); moveSel(-10); return; }
-  if (e.key === 'Home' && App.sel >= 0) { e.preventDefault(); selectFirst(); return; }
-  if (e.key === 'End' && App.sel >= 0) { e.preventDefault(); selectLast(); return; }
-  if (e.key === 'Tab' && !e.shiftKey && els.in.value.length) {
-    const intent = parseCommand(els.in.value);
+  if (e.key === 'Tab' && !e.shiftKey && (els.in.value.length || App.armed)) {
+    const intent = readIntent();
     const target = getTarget(intent);
     if (st === 'ARMED_NEEDS_PRICE') { e.preventDefault(); els.priceWrap.hidden = false; els.price.focus({ preventScroll: true }); }
     else if (st === 'SEARCHING' && target) { e.preventDefault(); armItem(target.item); }
@@ -1341,7 +1376,7 @@ const omniKeydown = (e) => {
   }
   if (e.key === 'Enter') {
     e.preventDefault();
-    const intent = parseCommand(els.in.value);
+    const intent = readIntent();
     const target = getTarget(intent);
     if ((st === 'SEARCHING' || st === 'IDLE') && target) armItem(target.item);
     else if (st === 'ARMED_PENDING_QTY' || st === 'ARMED_WITH_QTY') commitIntent(intent, target, { useDefault: st === 'ARMED_PENDING_QTY', keep: e.shiftKey ? els.in.value : null, openTray: e.ctrlKey || e.metaKey });
@@ -1353,7 +1388,7 @@ const omniKeydown = (e) => {
     e.stopPropagation();
     if (st === 'IDLE') { els.in.blur(); return; }
     if (st === 'SEARCHING') { els.in.value = ''; App.armed = false; App.armedId = null; search(); return; }
-    els.in.value = parseCommand(els.in.value).query;
+    els.in.value = readIntent().query;
     App.armed = false; App.armedId = null;
     search();
     els.in.setSelectionRange(els.in.value.length, els.in.value.length);

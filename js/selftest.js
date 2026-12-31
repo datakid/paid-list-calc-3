@@ -246,9 +246,10 @@ window.runSelfTest = () => {
     assert('rail: one tab per calc, active marked', els.railTrack.querySelectorAll('.tab').length === 2 && els.railTrack.querySelector('.tab.on').dataset.cid === second.id);
 
     els.in.value = 'concor'; search();
+    assert('select: first is preselected', App.sel === 0 && els.in.getAttribute('aria-activedescendant') === `row-${App.results[0].id}`);
     moveSel(1);
-    assert('select: down selects first', App.sel === 0 && els.in.getAttribute('aria-activedescendant') === `row-${App.results[0].id}`);
-    moveSel(-1);
+    assert('select: down moves to second', App.sel === 1);
+    moveSel(-1); moveSel(-1);
     assert('select: up wraps to last', App.sel === App.results.length - 1);
     const firstNode = rowCache.get(App.results[0].id);
     els.in.value = 'concor '; search();
