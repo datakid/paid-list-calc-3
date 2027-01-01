@@ -157,7 +157,7 @@ const updateHint = () => {
   const st = App.omniState;
   renderTarget(intent);
   els.hint.className = `hint${pv.ok ? ' ok' : ''}${!pv.ok && st !== 'IDLE' ? ' err' : ''}`;
-  if (pv.idle) els.hint.innerHTML = `<span><b class="hint-cmd">concor 5 x30</b> adds 30 tablets${multi() ? ', <b class="hint-cmd">#2</b> at the end sends it to calc 2' : ', <b class="hint-cmd">x2p</b> adds 2 packs'}</span>`;
+  if (pv.idle) els.hint.innerHTML = `<span><b class="hint-cmd">concor 5 x30</b> adds 30 tablets<span class="hint-tail">${multi() ? ', <b class="hint-cmd">#2</b> at the end sends it to calc 2' : ', <b class="hint-cmd">x2p</b> adds 2 packs'}</span></span>`;
   else if (pv.add) els.hint.innerHTML = `<kbd>⏎</kbd> ${pv.html}`;
   else if (pv.key && coarse()) els.hint.textContent = 'Tap a medicine to add it';
   else if (pv.key) els.hint.innerHTML = `<kbd>${pv.key}</kbd> ${esc(pv.text)} <span class="hint-tail">${esc(pv.tail || '')}</span>`;
@@ -1493,5 +1493,6 @@ const boot = async () => {
   });
 })();
 
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
-else setTimeout(boot, 0);
+// Deferred scripts run while readyState is already "interactive". DOMContentLoaded waits for all of them, so boot never starts before manage.js.
+if (document.readyState === 'complete') setTimeout(boot, 0);
+else document.addEventListener('DOMContentLoaded', boot, { once: true });

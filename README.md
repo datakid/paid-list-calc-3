@@ -2,6 +2,13 @@
 
 A medicine search and pricing calculator built for handling many calculations at once. Static site, no build step, no CDN calls. It also opens straight from disk.
 
+## Release pass
+- **Startup**: the app now waits for every script before starting. On a slow first load it could start before `manage.js` and show an empty list.
+- **Search**: name sorting shares one collator. Same order, less work per keystroke.
+- **Look**: quieter decimals, matching hover and selected rows, slightly smaller sidebar totals, clearer dividers in dark mode.
+- **Feel**: press feedback on icon and add buttons, a short pulse on the calculation that received an item, no stuck hover on touch. Movement uses transforms only and respects reduced motion.
+- **Phones**: the search hint fits on one line.
+
 ## Latest update to 6
 - **Numbers**: larger prices, costs and totals, thousands separated on screen, decimals set smaller. Copied text, CSV, JSON and print keep plain numbers.
 - **Live cost**: typing a quantity in a row turns its price into the cost and packs for that quantity.
@@ -41,13 +48,13 @@ fonts/              self-hosted font
 data/drugs.json     source of truth for the medicine list
 js/data.js          built-in copy of drugs.json
 js/theme-boot.js    sets the theme before first paint
-js/engine.js        parsing, search, rounding, cost (unchanged from 5.5)
+js/engine.js        parsing, search, rounding, cost (rules unchanged from 5.5)
 js/store.js         calculations, undo/redo, batch operations, saving, migration
 js/ui.js            icons, toasts, clipboard, popover, focus trap
 js/palette.js       command palette
 js/app.js           rendering, events, keyboard
 js/manage.js        multi-select, paste a list, totals by medicine, print, shortcuts
-js/selftest.js      155 tests
+js/selftest.js      156 tests
 js/offline.js       registers the service worker when available
 sw.js               saved copy for offline use; add new app files to its list and raise the cache number
 ```

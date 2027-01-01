@@ -144,7 +144,9 @@ const scoreToken = (item, tk) => {
 };
 
 const queryTokens = (q) => normalizeText(q).split(' ').filter(Boolean);
-const naturalCmp = (a, b) => a.n.localeCompare(b.n, undefined, { numeric: true, sensitivity: 'base' }) || a.tierId.localeCompare(b.tierId);
+// One shared collator: same order as localeCompare with these options, without resolving the locale on every comparison.
+const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const naturalCmp = (a, b) => nameOrder.compare(a.n, b.n) || a.tierId.localeCompare(b.tierId);
 
 const matchScore = (item, tokens, qn) => {
   let total = 0;
